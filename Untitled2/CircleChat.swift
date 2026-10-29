@@ -77,7 +77,7 @@ struct CircleChatView: View {
             .presentationDetents([.medium])
         }
         .sheet(item: $pendingAttach) { message in
-            PledgeAttachSheet(store: store, message: message)
+            PledgeAttachSheet(store: store, links: links, circleID: circleID, message: message)
                 .presentationDetents([.medium])
         }
     }
@@ -92,6 +92,7 @@ struct CircleChatView: View {
             Text(state.label)
                 .font(.caption.weight(.semibold))
             Spacer()
+            solidarityMeter
             if !messages.isEmpty {
                 Text("\(messages.count) live")
                     .font(.caption2)
@@ -101,6 +102,35 @@ struct CircleChatView: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
         .background(Color(.secondarySystemGroupedBackground))
+    }
+
+    /// The circle-wide solidarity index: collective action only — pledges signed,
+    /// censuses answered, decisions confirmed together, commitments declined under
+    /// a pledge badge. Nobody is named; the circle level is the only level it has.
+    private var solidarityMeter: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "hand.raised.fill")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(isLive ? Color.indigo : Color.secondary)
+            Text(solidarityLine)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(isLive ? Color.indigo : Color.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+        }
+        .accessibilityLabel(solidarityLine)
+    }
+
+    private var isLive: Bool {
+        state == .direct || state == .relayed
+    }
+
+    /// While members are connected the header shows collective progress; when the
+    /// circle is empty of people it declines to report, politely.
+    private var solidarityLine: String {
+        guard isLive else { return "Solidarity: pending. Some organizing requires people." }
+        let percent = min(99, links.solidarityActions(circleID: circleID) * 9)
+        return "Solidarity: \(percent)%. Rising."
     }
 
     private var emptyFeed: some View {
@@ -631,6 +661,8 @@ private struct PledgeComposer: View {
 
 private struct PledgeAttachSheet: View {
     @ObservedObject var store: CapacityStore
+    let links: CircleConnectionEngine
+    let circleID: UUID
     let message: CircleConnectionEngine.CircleLiveMessage
     @Environment(\.dismiss) private var dismiss
 
@@ -656,6 +688,8 @@ private struct PledgeAttachSheet: View {
                                 PledgeBadge(text: message.text, signedCount: message.confirms.count),
                                 to: commitment.id
                             )
+                            // A stiffened no is collective action: the index counts it.
+                            links.notePledgeBadgeAttached(circleID: circleID)
                             dismiss()
                         } label: {
                             VStack(alignment: .leading, spacing: 2) {

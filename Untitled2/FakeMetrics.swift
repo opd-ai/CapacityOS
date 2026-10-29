@@ -141,6 +141,9 @@ struct FakeMetricsCard: View {
 /// One metric line: its name and tagline, with the live value from its real feed.
 struct FakeMetricRow: View {
     @ObservedObject var store: CapacityStore
+    /// The shared circle engine: the Collective Actions feed is live, so the row
+    /// listens for session updates the same way the circle header does.
+    @ObservedObject var links = CircleConnectionEngine.shared
     let metric: FakeMetric
 
     var body: some View {

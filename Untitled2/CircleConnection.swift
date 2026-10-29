@@ -1003,6 +1003,41 @@ final class CircleConnectionEngine: ObservableObject {
         )
     }
 
+    // MARK: - Solidarity index (collective action only, never individuals)
+
+    /// Collective actions noted during a circle's session that aren't in the feed:
+    /// commitments declined under a majority-signed pledge badge. Counted per
+    /// circle, cleared when the circle closes — no names, no attribution.
+    @Published private(set) var sessionBadgeDeclines: [UUID: Int] = [:]
+
+    /// Called when a majority-signed pledge lands on a commitment. A stiffened no
+    /// is collective action; the index counts it, the way it counts everything.
+    func notePledgeBadgeAttached(circleID: UUID) {
+        sessionBadgeDeclines[circleID, default: 0] += 1
+    }
+
+    /// The circle's collective actions this session: pledge signatures, census
+    /// answers, and decisions confirmed together — plus badge declines. It counts
+    /// actions, never people: no names, no attribution, no leaderboard.
+    func solidarityActions(circleID: UUID) -> Int {
+        var actions = 0
+        for message in feeds[circleID] ?? [] {
+            switch message.kind {
+            case .pledge: actions += message.confirms.count
+            case .census: actions += message.votes.count
+            case .decision: actions += message.confirms.count
+            case .text, .poll: break
+            }
+        }
+        return actions + (sessionBadgeDeclines[circleID] ?? 0)
+    }
+
+    /// The fake-metrics feed: collective actions across every circle's live
+    /// session this device has seen. "Management has no metric for this."
+    func totalSolidarityActions() -> Int {
+        feeds.keys.reduce(0) { $0 + solidarityActions(circleID: $1) }
+    }
+
     private func receiveAppPayload(from peerID: String, data: Data, circleID: UUID) {
         guard let payload = try? JSONDecoder().decode(LivePayload.self, from: data) else { return }
         switch payload.type {
@@ -1068,6 +1103,8 @@ final class CircleConnectionEngine: ObservableObject {
 
     private func handleCircleClosed(_ circleID: UUID) {
         feeds[circleID] = nil
+        // A closed circle's session is gone everywhere — the index resets with it.
+        sessionBadgeDeclines[circleID] = nil
         disconnect(circleID: circleID)
         onCircleClosed?(circleID)
     }

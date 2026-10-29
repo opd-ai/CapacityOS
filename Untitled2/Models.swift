@@ -915,6 +915,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
     case agreementsHeld
     case clarificationsRequested
     case knowledgeShared
+    case collectiveActions
 
     var id: String { rawValue }
 
@@ -925,6 +926,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
         case .agreementsHeld: return "Agreements held"
         case .clarificationsRequested: return "Clarifications requested"
         case .knowledgeShared: return "Knowledge shared"
+        case .collectiveActions: return "Collective actions"
         }
     }
 
@@ -935,6 +937,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
         case .agreementsHeld: return "Agreements checked 'held' this week."
         case .clarificationsRequested: return "Clarifying questions logged before touching the work."
         case .knowledgeShared: return "Single points of knowledge cleared by adding a second capable name."
+        case .collectiveActions: return "Pledges signed, censuses answered, decisions confirmed together, and commitments declined under a pledge badge — counted across live circle sessions. Actions only, never individuals."
         }
     }
 
@@ -945,6 +948,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
         case .agreementsHeld: return "handshake"
         case .clarificationsRequested: return "questionmark.bubble"
         case .knowledgeShared: return "person.2"
+        case .collectiveActions: return "hand.raised.fill"
         }
     }
 }
@@ -975,6 +979,11 @@ struct FakeMetric: Identifiable, Codable, Hashable {
             name: "Heroics Prevented",
             feed: .agreementsHeld,
             tagline: "Rules held, overtime averted on paper."
+        ),
+        FakeMetric(
+            name: "Collective Actions This Session",
+            feed: .collectiveActions,
+            tagline: "Management has no metric for this."
         )
     ]
 

@@ -472,6 +472,12 @@ final class CapacityStore: ObservableObject {
             return asked > 0 ? "\(asked)" : "0"
         case .knowledgeShared:
             return "\(knowledgeSharedCount)"
+        case .collectiveActions:
+            // Collective action across the circle sessions this device has seen:
+            // pledges signed, censuses answered, decisions confirmed together,
+            // commitments declined under a pledge badge. Actions only — the
+            // count never names anyone.
+            return "\(CircleConnectionEngine.shared.totalSolidarityActions())"
         }
     }
 
