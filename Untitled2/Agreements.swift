@@ -228,6 +228,39 @@ struct AgreementRow: View {
                 }
             }
 
+            if agreement.isLetterLocked {
+                Button {
+                    withAnimation { store.unlockLetterOfAgreement() }
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "doc.text.magnifyingglass")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.overload)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.overload.opacity(0.12)))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("LETTER OF THE AGREEMENT")
+                                .font(.caption2.weight(.bold))
+                                .kerning(0.6)
+                                .foregroundStyle(Color.overload)
+                            Text("We are honoring the text. The spirit is on sabbatical. Tap to unlock.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.overload.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Letter of the agreement: tap to unlock")
+            }
+
             Divider()
 
             VStack(alignment: .leading, spacing: 8) {

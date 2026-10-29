@@ -16,6 +16,7 @@ struct CommitmentReviewView: View {
     @State private var showDeScope = false
     @State private var showEdit = false
     @State private var newQuestion = ""
+    @State private var newExtra = ""
 
     private var commitment: Commitment? {
         store.commitments.first { $0.id == commitmentID }
@@ -29,6 +30,7 @@ struct CommitmentReviewView: View {
                         detailCard(commitment)
                         flagSection(commitment)
                         clarificationSection(commitment)
+                        andAlsoSection(commitment)
                         reminderSection(commitment)
                         deScopeSection(commitment)
                         decisionSection(commitment)
@@ -267,6 +269,85 @@ struct CommitmentReviewView: View {
             Text("Open questions show the commitment as Pending clarification on the board. The questions make visible what the plan glossed over.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+
+    // MARK: - 'And also' (the quiet extras attached to the scope)
+
+    private func andAlsoSection(_ commitment: Commitment) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("And Also")
+                .font(.title3.weight(.semibold))
+
+            Text("The quiet 'and also' extras attached to this scope over time — the work nobody wrote down but everyone does. When an agreement's check-in is answered 'No' twice in a row, its scope locks to the letter: the extras surface on the board and can be struck with one tap.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            HStack(alignment: .top, spacing: 8) {
+                TextField("and also…", text: $newExtra, axis: .vertical)
+                    .font(.subheadline)
+
+                Button {
+                    store.addScopeExtra(newExtra, to: commitment.id)
+                    newExtra = ""
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .disabled(newExtra.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color(.tertiarySystemFill)))
+
+            if commitment.scopeExtras.isEmpty {
+                Text("No extras attached. The scope is exactly what was written down — enjoy it.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(commitment.scopeExtras.reversed()) { extra in
+                        ScopeExtraRow(store: store, commitment: commitment, extra: extra)
+                    }
+                }
+            }
+
+            if store.isLetterOfAgreementLocked && !commitment.scopeExtras.isEmpty {
+                Button {
+                    withAnimation { store.unlockLetterOfAgreement() }
+                } label: {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "doc.text.magnifyingglass")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(Color.overload)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.overload.opacity(0.12)))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("LETTER OF THE AGREEMENT")
+                                .font(.caption2.weight(.bold))
+                                .kerning(0.6)
+                                .foregroundStyle(Color.overload)
+                            Text("We are honoring the text. The spirit is on sabbatical. Tap to unlock.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 0)
+                    }
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.overload.opacity(0.06))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Letter of the agreement: tap to unlock")
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -597,6 +678,57 @@ struct ClarificationRow: View {
         .background(
             RoundedRectangle(cornerRadius: 12).fill(
                 question.isAnswered ? Color(.tertiarySystemFill) : Color.indigo.opacity(0.06)
+            )
+        )
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One quiet 'and also' extra. Unstruck extras can be struck with one tap;
+/// struck ones stay on record with a strikethrough, mute and out of the scope.
+struct ScopeExtraRow: View {
+    @ObservedObject var store: CapacityStore
+    let commitment: Commitment
+    let extra: ScopeExtra
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: extra.isStruck ? "minus.circle.fill" : "text.badge.plus")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(extra.isStruck ? Color.secondary : Color.indigo)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("and also \(extra.text)")
+                    .font(.subheadline)
+                    .strikethrough(extra.isStruck)
+                    .foregroundStyle(extra.isStruck ? .secondary : .primary)
+                Text("attached \(extra.addedAt.formatted(.dateTime.month().day()))")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 8)
+
+            Button(extra.isStruck ? "Restore" : "Strike") {
+                withAnimation {
+                    if extra.isStruck {
+                        store.unstrikeScopeExtra(extra.id, on: commitment.id)
+                    } else {
+                        store.strikeScopeExtra(extra.id, on: commitment.id)
+                    }
+                }
+            }
+            .font(.caption.weight(.semibold))
+            .buttonStyle(.plain)
+            .foregroundStyle(extra.isStruck ? .indigo : Color.overload)
+            .accessibilityHint(extra.isStruck ? "Puts this extra back on the scope." : "Removes this extra from the literal scope with one tap.")
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12).fill(
+                extra.isStruck ? Color(.tertiarySystemFill) : Color.indigo.opacity(0.06)
             )
         )
         .accessibilityElement(children: .combine)

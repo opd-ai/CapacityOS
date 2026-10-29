@@ -596,6 +596,10 @@ struct CommitmentRow: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                if isLetterLocked {
+                    letterLockedStatus
+                }
             }
 
             Spacer()
@@ -621,6 +625,62 @@ struct CommitmentRow: View {
     private var singlePointLine: String {
         let name = store.member(for: commitment.soleKnowledgeTag?.capableMemberIDs.first)?.name ?? "one"
         return "The \(commitment.title.lowercased()) lives in \(name)'s head. That head has PTO in May."
+    }
+
+    // The letter of the agreement: while any agreement's scope is locked, a
+    // commitment with quiet 'and also' extras displays at its literal written
+    // scope only — the extras surface here, strikable with one tap. A single
+    // tap on the badge restores the badge-free view and files the unlocking.
+    private var isLetterLocked: Bool {
+        store.isLetterOfAgreementLocked && !commitment.scopeExtras.isEmpty
+    }
+
+    private var letterLockedStatus: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation { store.unlockLetterOfAgreement() }
+            } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "doc.text.magnifyingglass")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Color.overload)
+                        .padding(.top, 2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("LETTER OF THE AGREEMENT")
+                            .font(.caption2.weight(.bold))
+                            .kerning(0.6)
+                            .foregroundStyle(Color.overload)
+                        Text("We are honoring the text. The spirit is on sabbatical. Tap to unlock.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Letter of the agreement: tap to unlock")
+
+            ForEach(commitment.unstruckScopeExtras) { extra in
+                Button {
+                    withAnimation { store.strikeScopeExtra(extra.id, on: commitment.id) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "minus.circle")
+                            .font(.caption2)
+                            .foregroundStyle(Color.overload)
+                        Text("and also \(extra.text)")
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("And also \(extra.text)")
+                .accessibilityHint("Strikes this extra from the literal scope with one tap.")
+            }
+        }
     }
 
     private func formatHours(_ value: Double) -> String {

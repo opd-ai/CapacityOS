@@ -159,6 +159,38 @@ struct ClarificationQuestion: Identifiable, Codable, Hashable {
     }
 }
 
+/// One quiet 'and also' extra attached to a commitment's scope by members over
+/// time — the work nobody wrote down but everyone does. While a letter-of-the-
+/// agreement lock is active these surface and can be struck with one tap.
+struct ScopeExtra: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var text: String
+    var addedAt: Date = Date()
+    var struckAt: Date?
+
+    /// Struck extras are no longer part of the literal scope.
+    var isStruck: Bool { struckAt != nil }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, addedAt, struckAt
+    }
+
+    init(id: UUID = UUID(), text: String, addedAt: Date = Date(), struckAt: Date? = nil) {
+        self.id = id
+        self.text = text
+        self.addedAt = addedAt
+        self.struckAt = struckAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        text = try c.decode(String.self, forKey: .text)
+        addedAt = try c.decodeIfPresent(Date.self, forKey: .addedAt) ?? Date()
+        struckAt = try c.decodeIfPresent(Date.self, forKey: .struckAt)
+    }
+}
+
 /// 'Never pass on your skill; the work must live in one head': a tag marking
 /// the commitments only specific members know how to execute. One capable name
 /// is a single point of knowledge; adding a second clears the fragility.
@@ -217,6 +249,8 @@ struct Commitment: Identifiable, Codable, Hashable {
     /// The 'never pass on your skill' tag: who alone knows how to execute this,
     /// plus the optional handover note the Knowledge Map keeps suggesting.
     var soleKnowledgeTag: SoleKnowledgeTag?
+    /// The quiet 'and also' extras attached to this scope over time.
+    var scopeExtras: [ScopeExtra] = []
 
     /// Work that was never defined gets 48 hours in which it can be declined
     /// cost-free — it does not count toward the debt until the window lapses.
@@ -226,6 +260,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         case id, title, project, ownerID, estimatedHours, dueDate, outcome
         case createdAt, updatedAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
         case channelOfRecord, clarifications, deliberationEndsAt, soleKnowledgeTag
+        case scopeExtras
     }
 
     init(
@@ -245,7 +280,8 @@ struct Commitment: Identifiable, Codable, Hashable {
         channelOfRecord: ChannelOfRecord? = nil,
         clarifications: [ClarificationQuestion] = [],
         deliberationEndsAt: Date? = nil,
-        soleKnowledgeTag: SoleKnowledgeTag? = nil
+        soleKnowledgeTag: SoleKnowledgeTag? = nil,
+        scopeExtras: [ScopeExtra] = []
     ) {
         self.id = id
         self.title = title
@@ -264,6 +300,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         self.clarifications = clarifications
         self.deliberationEndsAt = deliberationEndsAt
         self.soleKnowledgeTag = soleKnowledgeTag
+        self.scopeExtras = scopeExtras
     }
 
     init(from decoder: Decoder) throws {
@@ -285,6 +322,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         clarifications = try c.decodeIfPresent([ClarificationQuestion].self, forKey: .clarifications) ?? []
         deliberationEndsAt = try c.decodeIfPresent(Date.self, forKey: .deliberationEndsAt)
         soleKnowledgeTag = try c.decodeIfPresent(SoleKnowledgeTag.self, forKey: .soleKnowledgeTag)
+        scopeExtras = try c.decodeIfPresent([ScopeExtra].self, forKey: .scopeExtras) ?? []
     }
 
     /// Questions still waiting for an answer — the commitment is Pending clarification.
@@ -299,6 +337,12 @@ struct Commitment: Identifiable, Codable, Hashable {
     /// The board badges it; the Knowledge Map lists it as a fragile dependency.
     var isSinglePointOfKnowledge: Bool {
         soleKnowledgeTag?.isSinglePointOfKnowledge == true
+    }
+
+    /// The quiet 'and also' extras still attached to the scope — the creeping
+    /// part. Under a letter-of-the-agreement lock these surface and can be struck.
+    var unstruckScopeExtras: [ScopeExtra] {
+        scopeExtras.filter { !$0.isStruck }
     }
 
     /// True while the commitment is inside its 48-hour deliberation window —
@@ -660,17 +704,22 @@ struct Agreement: Identifiable, Codable, Hashable {
     var agreedAction: String?
     var adoptedAt: Date = Date()
     var checkIns: [AgreementCheckIn] = []
+    /// When the agreement's scope locked to the letter of its text — set
+    /// automatically by the second consecutive 'No' check-in, cleared by
+    /// the team's one-tap unlock.
+    var letterLockedAt: Date?
 
     private enum CodingKeys: String, CodingKey {
-        case id, text, agreedAction, adoptedAt, checkIns
+        case id, text, agreedAction, adoptedAt, checkIns, letterLockedAt
     }
 
-    init(id: UUID = UUID(), text: String, agreedAction: String? = nil, adoptedAt: Date = Date(), checkIns: [AgreementCheckIn] = []) {
+    init(id: UUID = UUID(), text: String, agreedAction: String? = nil, adoptedAt: Date = Date(), checkIns: [AgreementCheckIn] = [], letterLockedAt: Date? = nil) {
         self.id = id
         self.text = text
         self.agreedAction = agreedAction
         self.adoptedAt = adoptedAt
         self.checkIns = checkIns
+        self.letterLockedAt = letterLockedAt
     }
 
     init(from decoder: Decoder) throws {
@@ -680,6 +729,35 @@ struct Agreement: Identifiable, Codable, Hashable {
         agreedAction = try c.decodeIfPresent(String.self, forKey: .agreedAction)
         adoptedAt = try c.decodeIfPresent(Date.self, forKey: .adoptedAt) ?? Date()
         checkIns = try c.decodeIfPresent([AgreementCheckIn].self, forKey: .checkIns) ?? []
+        letterLockedAt = try c.decodeIfPresent(Date.self, forKey: .letterLockedAt)
+    }
+
+    /// Locked to the letter: two consecutive 'No' check-ins did that.
+    var isLetterLocked: Bool { letterLockedAt != nil }
+}
+
+/// A recorded unlocking of a letter-of-the-agreement lock, filed in the
+/// resolution log alongside the team's decisions.
+struct LetterUnlockRecord: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var agreementText: String
+    var unlockedAt: Date = Date()
+
+    private enum CodingKeys: String, CodingKey {
+        case id, agreementText, unlockedAt
+    }
+
+    init(id: UUID = UUID(), agreementText: String, unlockedAt: Date = Date()) {
+        self.id = id
+        self.agreementText = agreementText
+        self.unlockedAt = unlockedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        agreementText = try c.decode(String.self, forKey: .agreementText)
+        unlockedAt = try c.decodeIfPresent(Date.self, forKey: .unlockedAt) ?? Date()
     }
 }
 

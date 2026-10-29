@@ -143,6 +143,49 @@ struct ResolutionLogView: View {
         }
     }
 
+    // MARK: - Letter-of-the-agreement unlockings (filed alongside decisions)
+
+    private enum LogEntry {
+        case resolution(Commitment)
+        case letterUnlock(LetterUnlockRecord)
+
+        var id: UUID {
+            switch self {
+            case .resolution(let commitment): return commitment.id
+            case .letterUnlock(let record): return record.id
+            }
+        }
+
+        var date: Date {
+            switch self {
+            case .resolution(let commitment): return commitment.resolution?.decidedAt ?? .distantPast
+            case .letterUnlock(let record): return record.unlockedAt
+            }
+        }
+    }
+
+    private var totalEntryCount: Int {
+        store.resolvedCommitments.count + store.letterUnlockRecords.count
+    }
+
+    /// Decisions and letter-of-the-agreement unlockings, merged and chronological.
+    private var logEntries: [LogEntry] {
+        var entries = filteredLog.map { LogEntry.resolution($0) }
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let unlockRecords = store.letterUnlockRecords.filter { record in
+            if decisionFilter != .all { return false }
+            if let week = weekFilter, WeekClock.weekStart(from: record.unlockedAt) != week {
+                return false
+            }
+            if !query.isEmpty, !record.agreementText.localizedStandardContains(query) {
+                return false
+            }
+            return true
+        }
+        entries.append(contentsOf: unlockRecords.map { LogEntry.letterUnlock($0) })
+        return entries.sorted { $0.date > $1.date }
+    }
+
     private var weekOptions: [WeekOption] {
         let weeks = Set(store.resolvedCommitments.compactMap { commitment in
             commitment.resolution.map { WeekClock.weekStart(from: $0.decidedAt) }
@@ -196,7 +239,7 @@ struct ResolutionLogView: View {
                 Text("Team Decisions")
                     .font(.title3.weight(.semibold))
                 if isFiltering {
-                    Text("\(filteredLog.count) of \(store.resolvedCommitments.count)")
+                    Text("\(logEntries.count) of \(totalEntryCount)")
                         .font(.caption.weight(.semibold).monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
@@ -206,15 +249,20 @@ struct ResolutionLogView: View {
 
             filterChips
 
-            if store.resolvedCommitments.isEmpty {
+            if totalEntryCount == 0 {
                 EmptyLogCard()
-            } else if filteredLog.isEmpty {
+            } else if logEntries.isEmpty {
                 NoMatchesCard(description: noMatchesDescription, onClear: clearFilters)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(filteredLog.enumerated()), id: \.element.id) { index, commitment in
-                        LogEntryRow(store: store, commitment: commitment)
-                        if index < filteredLog.count - 1 {
+                    ForEach(Array(logEntries.enumerated()), id: \.element.id) { index, entry in
+                        switch entry {
+                        case .resolution(let commitment):
+                            LogEntryRow(store: store, commitment: commitment)
+                        case .letterUnlock(let record):
+                            LetterUnlockRow(record: record)
+                        }
+                        if index < logEntries.count - 1 {
                             Divider().padding(.leading, 58)
                         }
                     }
@@ -417,6 +465,48 @@ private struct LogEntryRow: View {
         value.truncatingRemainder(dividingBy: 1) == 0
             ? String(Int(value))
             : String(format: "%.1f", value)
+    }
+}
+
+// MARK: - Letter-of-the-agreement unlock entry
+
+private struct LetterUnlockRow: View {
+    let record: LetterUnlockRecord
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "doc.text.magnifyingglass")
+                .font(.caption)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Color.overload.opacity(0.12)))
+                .foregroundStyle(Color.overload)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("“\(record.agreementText)”")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text("AGREEMENT UNLOCKED")
+                        .font(.caption2.weight(.bold))
+                        .kerning(0.6)
+                        .foregroundStyle(Color.overload)
+                    Text("· The spirit returns from sabbatical.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            Spacer()
+
+            Text(record.unlockedAt.formatted(.dateTime.month().day()))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color(.secondarySystemGroupedBackground))
+        .accessibilityElement(children: .combine)
     }
 }
 

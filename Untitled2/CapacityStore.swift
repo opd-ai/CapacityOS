@@ -16,6 +16,9 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var meetingEntries: [MeetingEntry] = []
     @Published private(set) var invisibleWorkEntries: [InvisibleWorkEntry] = []
     @Published private(set) var agreements: [Agreement] = []
+    /// Every recorded unlocking of a letter-of-the-agreement lock, filed in the
+    /// resolution log. Device-local, like the meeting log.
+    @Published private(set) var letterUnlockRecords: [LetterUnlockRecord] = []
     @Published private(set) var customMetrics: [FakeMetric] = []
     @Published private(set) var templates: [CommitmentTemplate] = []
     @Published private(set) var circles: [CircleSpace] = []
@@ -48,9 +51,10 @@ final class CapacityStore: ObservableObject {
         var templates: [CommitmentTemplate]?
         var circles: [CircleSpace]?
         var knowledgeSharedCount: Int?
+        var letterUnlockRecords: [LetterUnlockRecord]?
         var lastContentChange: Date?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate], circles: [CircleSpace], knowledgeSharedCount: Int = 0, lastContentChange: Date? = nil) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate], circles: [CircleSpace], knowledgeSharedCount: Int = 0, letterUnlockRecords: [LetterUnlockRecord] = [], lastContentChange: Date? = nil) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
@@ -65,6 +69,7 @@ final class CapacityStore: ObservableObject {
             self.templates = templates
             self.circles = circles
             self.knowledgeSharedCount = knowledgeSharedCount
+            self.letterUnlockRecords = letterUnlockRecords
             self.lastContentChange = lastContentChange
         }
 
@@ -84,6 +89,7 @@ final class CapacityStore: ObservableObject {
             templates = try c.decodeIfPresent([CommitmentTemplate].self, forKey: .templates) ?? []
             circles = try c.decodeIfPresent([CircleSpace].self, forKey: .circles) ?? []
             knowledgeSharedCount = try c.decodeIfPresent(Int.self, forKey: .knowledgeSharedCount) ?? 0
+            letterUnlockRecords = try c.decodeIfPresent([LetterUnlockRecord].self, forKey: .letterUnlockRecords) ?? []
             lastContentChange = try c.decodeIfPresent(Date.self, forKey: .lastContentChange)
         }
     }
@@ -106,6 +112,7 @@ final class CapacityStore: ObservableObject {
             templates = saved.templates ?? []
             circles = saved.circles ?? []
             knowledgeSharedCount = saved.knowledgeSharedCount ?? 0
+            letterUnlockRecords = saved.letterUnlockRecords ?? []
             isSetUp = saved.isSetUp
             lastContentChange = saved.lastContentChange ?? .distantPast
         }
@@ -250,6 +257,7 @@ final class CapacityStore: ObservableObject {
 
     /// The weekly check-in: 'Did we hold this? Yes / Mostly / No.' Answering for
     /// the current week records it; answering again updates this week's answer.
+    /// Two consecutive 'No' answers lock the agreement's scope to the letter.
     func recordCheckIn(agreementID: UUID, answer: AgreementCheckIn.Answer) {
         guard let index = agreements.firstIndex(where: { $0.id == agreementID }) else { return }
         let week = WeekClock.weekStart()
@@ -259,6 +267,17 @@ final class CapacityStore: ObservableObject {
         } else {
             agreements[index].checkIns.append(AgreementCheckIn(weekStart: week, answer: answer))
         }
+        // 'Apply all regulations to the letter': a second consecutive 'No'
+        // check-in locks the agreement's scope to its literal text.
+        if answer == .missed {
+            let previousCheckIn = agreements[index].checkIns
+                .filter { WeekClock.weekStart(from: $0.weekStart) != week }
+                .sorted { $0.weekStart > $1.weekStart }
+                .first
+            if previousCheckIn?.answer == .missed, agreements[index].letterLockedAt == nil {
+                agreements[index].letterLockedAt = Date()
+            }
+        }
         save()
     }
 
@@ -266,6 +285,61 @@ final class CapacityStore: ObservableObject {
     func currentWeekCheckIn(for agreement: Agreement) -> AgreementCheckIn? {
         let week = WeekClock.weekStart()
         return agreement.checkIns.first { WeekClock.weekStart(from: $0.weekStart) == week }
+    }
+
+    // MARK: - Letter of the agreement (apply all regulations to the letter)
+
+    /// Agreements currently locked to the literal text of their scope.
+    var letterLockedAgreements: [Agreement] {
+        agreements.filter(\.isLetterLocked)
+    }
+
+    /// True while any agreement is locked to the letter: affected commitments
+    /// display at their literal written scope only, with the badge.
+    var isLetterOfAgreementLocked: Bool { !letterLockedAgreements.isEmpty }
+
+    /// Attaches a quiet 'and also' extra to a commitment's scope.
+    func addScopeExtra(_ text: String, to commitmentID: UUID) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
+        commitments[index].scopeExtras.append(ScopeExtra(text: trimmed))
+        commitments[index].updatedAt = Date()
+        save()
+    }
+
+    /// One tap strikes a quiet 'and also' extra: not part of the literal scope anymore.
+    func strikeScopeExtra(_ extraID: UUID, on commitmentID: UUID) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }),
+              let extraIndex = commitments[index].scopeExtras.firstIndex(where: { $0.id == extraID })
+        else { return }
+        commitments[index].scopeExtras[extraIndex].struckAt = Date()
+        commitments[index].updatedAt = Date()
+        save()
+    }
+
+    /// Un-strikes an extra (a correction made by the team itself).
+    func unstrikeScopeExtra(_ extraID: UUID, on commitmentID: UUID) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }),
+              let extraIndex = commitments[index].scopeExtras.firstIndex(where: { $0.id == extraID })
+        else { return }
+        commitments[index].scopeExtras[extraIndex].struckAt = nil
+        commitments[index].updatedAt = Date()
+        save()
+    }
+
+    /// The single tap that restores the badge-free view: every letter-of-the-
+    /// agreement lock opens, and each unlocking is filed in the resolution log.
+    func unlockLetterOfAgreement() {
+        let locked = letterLockedAgreements
+        guard !locked.isEmpty else { return }
+        for index in agreements.indices where agreements[index].isLetterLocked {
+            agreements[index].letterLockedAt = nil
+        }
+        for agreement in locked {
+            letterUnlockRecords.append(LetterUnlockRecord(agreementText: agreement.text))
+        }
+        save()
     }
 
     // MARK: - Synergy meter & heroics (team-level fake metrics fed by real team data)
@@ -1001,6 +1075,7 @@ final class CapacityStore: ObservableObject {
             templates: templates,
             circles: circles,
             knowledgeSharedCount: knowledgeSharedCount,
+            letterUnlockRecords: letterUnlockRecords,
             lastContentChange: lastContentChange
         )
         if let data = try? JSONEncoder().encode(state) {
