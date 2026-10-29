@@ -38,6 +38,52 @@ struct AddCommitmentView: View {
         useNewProject ? newProjectName : project
     }
 
+    // MARK: - Capacity impact preview (quiet arithmetic under the form)
+
+    /// The week's debt after this sheet saves: the current board plus the
+    /// estimate as it is being typed. In edit mode the existing commitment's
+    /// hours swap out for the new figure first.
+    private var projectedDebt: Double {
+        if let commitment = editingCommitment {
+            return store.commitmentDebt - commitment.estimatedHours + hours
+        }
+        return store.commitmentDebt + hours
+    }
+
+    /// The delta phrase: what this commitment adds, frees, or nothing.
+    private var deltaPhrase: String? {
+        if let commitment = editingCommitment {
+            let delta = hours - commitment.estimatedHours
+            if delta > 0.001 { return "Adds \(store.formatHours(delta))h." }
+            if delta < -0.001 { return "Frees \(store.formatHours(-delta))h." }
+            return nil
+        }
+        return "Adds \(store.formatHours(hours))h."
+    }
+
+    /// The quiet one-liner: what the week looks like after this commitment.
+    private var impactLine: String {
+        let overNow = store.isOverCapacity
+        let overAfter = projectedDebt > 0.001
+        let delta = deltaPhrase.map { $0 + " " } ?? ""
+
+        switch (overNow, overAfter) {
+        case (false, true):
+            return "\(delta)The week would go +\(store.formatHours(projectedDebt))h over capacity."
+        case (true, true):
+            return "\(delta)The week goes from +\(store.formatHours(store.commitmentDebt))h to +\(store.formatHours(projectedDebt))h over capacity."
+        case (true, false):
+            return "\(delta)The week comes back on plan."
+        case (false, false):
+            return "\(delta)The week stays on plan."
+        }
+    }
+
+    /// True the moment the estimate tips a plan that fit over capacity.
+    private var tipsOverJustNow: Bool {
+        !store.isOverCapacity && projectedDebt > 0.001
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -130,6 +176,22 @@ struct AddCommitmentView: View {
                     Text("Effort & Schedule")
                 } footer: {
                     Text("Estimate high enough to be true. Optimism is how the debt starts.")
+                }
+
+                Section {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(impactLine)
+                            .font(.footnote)
+                            .foregroundStyle(projectedDebt > 0.001 ? Color.overload : .secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if tipsOverJustNow {
+                            Text("The plan was fine until just now.")
+                                .font(.footnote)
+                                .foregroundStyle(Color.overload)
+                        }
+                    }
+                } header: {
+                    Text("Capacity Impact")
                 }
 
                 Section {
