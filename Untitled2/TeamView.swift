@@ -68,6 +68,18 @@ struct TeamView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        DebtHistoryView(store: store)
+                    } label: {
+                        Label("Debt History", systemImage: "chart.line.uptrend.xyaxis")
+                    }
+                } header: {
+                    Text("Debt History")
+                } footer: {
+                    Text("The opening debt of every recorded week, charted: red over capacity, green under, hours marked. Tap a week for its details.")
+                }
+
+                Section {
                     ForEach(AchievementType.allCases) { type in
                         AchievementRow(
                             type: type,
