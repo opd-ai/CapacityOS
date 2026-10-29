@@ -18,6 +18,7 @@ struct BoardView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     CapacityCard(store: store, maxScale: maxScale)
+                    MeetingTaxCard(store: store)
                     bareMinimumBanner
                     insightsSection
                     commitmentsSection
@@ -225,6 +226,14 @@ struct CapacityCard: View {
                         ? Color(red: 0.86, green: 0.33, blue: 0.27)
                         : .green
                 )
+                if store.meetingTaxThisWeek > 0 {
+                    CapacityBar(
+                        label: "Meeting Tax",
+                        hours: store.meetingTaxThisWeek,
+                        maxScale: maxScale,
+                        color: .orange
+                    )
+                }
             }
         }
         .padding(16)

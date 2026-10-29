@@ -128,6 +128,75 @@ struct WeekRecord: Codable, Hashable {
     var debtAtStart: Double
 }
 
+/// A logged meeting: a tax on the week's capacity, counted against available hours.
+/// Team-based only — no individual attribution, ever.
+struct MeetingEntry: Identifiable, Codable, Hashable {
+    enum Kind: String, Codable {
+        case held
+        case canceled
+        case shortened
+    }
+
+    var id = UUID()
+    var name: String
+    var hours: Double
+    var headCount: Int
+    var kind: Kind = .held
+    /// For shortened meetings: the scheduled length before the cut.
+    var originalHours: Double?
+    var loggedAt: Date = Date()
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, hours, headCount, kind, originalHours, loggedAt
+    }
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        hours: Double,
+        headCount: Int,
+        kind: Kind = .held,
+        originalHours: Double? = nil,
+        loggedAt: Date = Date()
+    ) {
+        self.id = id
+        self.name = name
+        self.hours = hours
+        self.headCount = headCount
+        self.kind = kind
+        self.originalHours = originalHours
+        self.loggedAt = loggedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        hours = try c.decode(Double.self, forKey: .hours)
+        headCount = try c.decode(Int.self, forKey: .headCount)
+        kind = try c.decodeIfPresent(Kind.self, forKey: .kind) ?? .held
+        originalHours = try c.decodeIfPresent(Double.self, forKey: .originalHours)
+        loggedAt = try c.decodeIfPresent(Date.self, forKey: .loggedAt) ?? Date()
+    }
+
+    /// Hours the meeting consumes from the team's week: duration × head count.
+    var taxHours: Double {
+        switch kind {
+        case .held, .shortened: return hours * Double(headCount)
+        case .canceled: return 0
+        }
+    }
+
+    /// Hours given back by a cancellation or a shortening.
+    var hoursReturned: Double {
+        switch kind {
+        case .held: return 0
+        case .canceled: return hours * Double(headCount)
+        case .shortened: return max(0, (originalHours ?? hours) - hours) * Double(headCount)
+        }
+    }
+}
+
 /// An entry on the team's not-doing list: work the team explicitly stopped,
 /// so it doesn't quietly return to the plan.
 struct NotDoingEntry: Identifiable, Codable, Hashable {
@@ -189,6 +258,7 @@ enum AchievementType: String, Codable, CaseIterable, Identifiable {
     case deadlineMeetsReality
     case oneInOneOut
     case withinPaidHours
+    case meetingCanceled
 
     var id: String { rawValue }
 
@@ -198,6 +268,7 @@ enum AchievementType: String, Codable, CaseIterable, Identifiable {
         case .deadlineMeetsReality: return "Deadline Meets Reality"
         case .oneInOneOut: return "One In, One Out"
         case .withinPaidHours: return "Within Paid Hours"
+        case .meetingCanceled: return "Meeting Canceled"
         }
     }
 
@@ -207,6 +278,7 @@ enum AchievementType: String, Codable, CaseIterable, Identifiable {
         case .deadlineMeetsReality: return "Deferred work that did not fit the week."
         case .oneInOneOut: return "A new commitment replaced an existing one."
         case .withinPaidHours: return "The week's plan fit stated capacity."
+        case .meetingCanceled: return "Canceled or shortened a meeting and logged the hours returned."
         }
     }
 
@@ -216,6 +288,7 @@ enum AchievementType: String, Codable, CaseIterable, Identifiable {
         case .deadlineMeetsReality: return "calendar.badge.checkmark"
         case .oneInOneOut: return "arrow.left.arrow.right"
         case .withinPaidHours: return "checkmark.seal"
+        case .meetingCanceled: return "clock.badge.checkmark"
         }
     }
 }
