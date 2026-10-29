@@ -18,6 +18,7 @@ struct BoardView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     CapacityCard(store: store, maxScale: maxScale)
+                    insightsSection
                     commitmentsSection
                 }
                 .padding(.horizontal)
@@ -44,6 +45,30 @@ struct BoardView: View {
             }
             .sheet(isPresented: $showAddCommitment) {
                 AddCommitmentView(store: store)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var insightsSection: some View {
+        let insights = SatiricalInsightEngine.insights(for: store)
+        if !insights.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Insights")
+                    .font(.title3.weight(.semibold))
+                    .padding(.leading, 4)
+
+                VStack(spacing: 0) {
+                    ForEach(Array(insights.enumerated()), id: \.element.id) { index, insight in
+                        InsightRow(insight: insight)
+                        if index != insights.count - 1 {
+                            Divider().padding(.leading, 52)
+                        }
+                    }
+                }
+                .background(Color(.secondarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
             }
         }
     }
@@ -229,6 +254,42 @@ struct CapacityBar: View {
         value.truncatingRemainder(dividingBy: 1) == 0
             ? String(Int(value))
             : String(format: "%.1f", value)
+    }
+}
+
+// MARK: - Insight rows
+
+struct InsightRow: View {
+    let insight: SatiricalInsight
+
+    private var accent: Color {
+        switch insight.severity {
+        case 3: return Color.overload
+        case 2: return .orange
+        case 1: return .indigo
+        default: return .green
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: insight.icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(accent)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(accent.opacity(0.12)))
+
+            Text(insight.text)
+                .font(.footnote)
+                .foregroundStyle(.primary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(Color(.secondarySystemGroupedBackground))
+        .accessibilityElement(children: .combine)
     }
 }
 
