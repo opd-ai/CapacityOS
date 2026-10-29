@@ -820,5 +820,42 @@ final class CapacityStore: ObservableObject {
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)
         }
+        writeWidgetSnapshot()
+    }
+
+    // MARK: - Home-screen widget (drawn only from data already on the device)
+
+    /// The compact figure set the widget reads. Field names must stay in
+    /// step with the decoder in the widget extension.
+    private struct WidgetSnapshotPayload: Codable {
+        var teamName: String
+        var debt: Double
+        var committedHours: Double
+        var availableHours: Double
+        var isOverCapacity: Bool
+        var topOverdueTitle: String?
+        var topOverdueDays: Int?
+    }
+
+    /// Writes the widget's numbers into the shared App Group container.
+    /// Local-only: nothing leaves the device, and there is no background
+    /// refresh — the widget shows the board as the team last left it.
+    private func writeWidgetSnapshot() {
+        guard let defaults = UserDefaults(suiteName: "group.com.organizationName.Untitled2.shared") else { return }
+        let mostOverdue = overdueCommitments
+            .map { ($0, abs(WeekClock.daysUntil($0.dueDate))) }
+            .min { $0.1 > $1.1 }
+        let payload = WidgetSnapshotPayload(
+            teamName: teamName.isEmpty ? "Team" : teamName,
+            debt: commitmentDebt,
+            committedHours: committedHours,
+            availableHours: availableHours,
+            isOverCapacity: isOverCapacity,
+            topOverdueTitle: mostOverdue?.0.title,
+            topOverdueDays: mostOverdue?.1
+        )
+        if let data = try? JSONEncoder().encode(payload) {
+            defaults.set(data, forKey: "capacityos.widget.snapshot.v1")
+        }
     }
 }

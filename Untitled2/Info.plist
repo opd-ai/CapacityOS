@@ -5,15 +5,30 @@
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.organizationName.Untitled2</string>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.organizationName.Untitled2</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>capacityos</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Scan a circle invitation in person. The camera is used only for scanning invite codes.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Connect directly with circle members' phones. Nothing leaves the circle.</string>
 	<key>UIDeviceFamily</key>
 	<array>
 		<integer>1</integer>
@@ -21,10 +36,6 @@
 	</array>
 	<key>UILaunchScreen</key>
 	<dict/>
-	<key>NSCameraUsageDescription</key>
-	<string>Scan a circle invitation in person. The camera is used only for scanning invite codes.</string>
-	<key>NSLocalNetworkUsageDescription</key>
-	<string>Connect directly with circle members' phones. Nothing leaves the circle.</string>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationLandscapeLeft</string>
