@@ -17,6 +17,10 @@ struct DebtHistoryView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                if certificateGate {
+                    certificateCard
+                }
+
                 trendCard
 
                 if store.weekRecords.isEmpty {
@@ -82,6 +86,72 @@ struct DebtHistoryView: View {
         .padding(14)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    // MARK: - Department of Doing Less (earned after four straight red weeks)
+
+    /// The gate: Commitment Debt opened over capacity for the fourth
+    /// consecutive recorded week. One green week resets it — the certificate
+    /// quietly goes back in the drawer.
+    private var certificateGate: Bool {
+        let tail = store.weekRecords.suffix(4)
+        guard tail.count == 4 else { return false }
+        return tail.allSatisfy { $0.debtAtStart > 0.001 }
+    }
+
+    /// Cumulative hours reclaimed across every recorded week of team decisions.
+    private var totalHoursReclaimed: Double {
+        store.commitments.reduce(0) { $0 + $1.hoursReclaimed }
+    }
+
+    private var certificateCard: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "seal.fill")
+                .font(.system(size: 30))
+                .foregroundStyle(.indigo)
+                .frame(width: 60, height: 60)
+                .background(Circle().fill(Color.indigo.opacity(0.12)))
+
+            Text(teamNameLabel)
+                .font(.caption.weight(.semibold))
+                .tracking(1.5)
+                .foregroundStyle(.secondary)
+
+            Text("Department of Doing Less")
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+
+            Text("This team has met the bar. Lowered it. Then met the new one.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+
+            Divider()
+
+            HStack {
+                Text("Hours reclaimed across all recorded weeks")
+                    .multilineTextAlignment(.leading)
+                Spacer()
+                Text("\(store.formatHours(totalHoursReclaimed))h")
+                    .monospacedDigit()
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.indigo)
+            }
+            .font(.caption)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .strokeBorder(Color.indigo.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
+        )
+    }
+
+    private var teamNameLabel: String {
+        let trimmed = store.teamName.trimmingCharacters(in: .whitespaces)
+        return trimmed.isEmpty ? "Team" : trimmed
     }
 
     // MARK: - Timeline
