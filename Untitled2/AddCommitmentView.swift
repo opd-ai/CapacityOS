@@ -66,7 +66,7 @@ struct AddCommitmentView: View {
                 }
 
                 Section("Task") {
-                    TextField("What needs doing?", text: $title)
+                    TextField("What are we signing up for?", text: $title)
                         .font(.headline)
                 }
 
@@ -107,7 +107,7 @@ struct AddCommitmentView: View {
                     }
                 }
 
-                Section("Effort & Schedule") {
+                Section {
                     Picker("Owner", selection: $ownerID) {
                         Text("Unassigned").tag(UUID?.none)
                         ForEach(store.members) { member in
@@ -126,6 +126,10 @@ struct AddCommitmentView: View {
                     }
 
                     DatePicker("Due Date", selection: $dueDate, displayedComponents: .date)
+                } header: {
+                    Text("Effort & Schedule")
+                } footer: {
+                    Text("Estimate high enough to be true. Optimism is how the debt starts.")
                 }
 
                 Section {

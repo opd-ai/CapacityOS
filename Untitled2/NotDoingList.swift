@@ -95,7 +95,7 @@ struct NotDoingListView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("\(store.notDoingEntries.count) entries")
                     .font(.title3.weight(.semibold).monospacedDigit())
-                Text("work the team has explicitly stopped")
+                Text("work the team has proudly stopped")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -143,7 +143,7 @@ struct NotDoingListView: View {
                 .foregroundStyle(.secondary)
             Text("Nothing stopped yet")
                 .font(.subheadline.weight(.medium))
-            Text("When the team decides to stop work, it lands here — so it doesn't quietly come back.")
+            Text("When the team stops work, it lands here so it can't sneak back. Nothing on this list ever needs doing again.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

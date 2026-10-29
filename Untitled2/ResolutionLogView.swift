@@ -78,7 +78,7 @@ struct ResolutionLogView: View {
             }
 
             if unresolved.isEmpty {
-                Text("Nothing unresolved. The current plan fits within the team's stated hours.")
+                Text("Nothing unresolved. The plan fits the paid hours. Statistically suspicious — enjoy it.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             } else {
@@ -413,7 +413,7 @@ private struct EmptyLogCard: View {
                 .foregroundStyle(.secondary)
             Text("No decisions recorded yet")
                 .font(.subheadline.weight(.medium))
-            Text("When the team drops, defers, or reduces a commitment, the decision is logged here.")
+            Text("Every dropped, deferred, or reduced commitment is logged here — the team's greatest hits of saying no.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

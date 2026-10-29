@@ -274,7 +274,7 @@ struct WeeklyRecapView: View {
 
     private var closingLine: String {
         if !store.isOverCapacity {
-            return "The plan fits within paid hours. Carry this discipline into next week."
+            return "The plan fits within paid hours. Nobody did anything heroic. Keep it that way."
         }
         if store.debtUnchangedFromLastWeek {
             return "Debt unchanged again. The team has entered its assigned-tasks-only era. Management will notice at the next all-hands."

@@ -181,7 +181,7 @@ struct RecapShareSheet: View {
         lines.append("- Removed or changed: \(store.decisionsThisWeek.count)")
         lines.append(store.isOverCapacity
             ? "- Remaining overload: +\(fmt(max(0, store.commitmentDebt)))h"
-            : "- On plan: 0h. The week fits within paid hours.")
+            : "- On plan: 0h. Nobody did anything heroic. Keep it that way.")
         lines.append("")
 
         lines.append("COMMITMENT DEBT")
@@ -224,7 +224,7 @@ struct RecapShareSheet: View {
 
     private var closingLine: String {
         if !store.isOverCapacity {
-            return "The plan fits within paid hours. Carry this discipline into next week."
+            return "The plan fits within paid hours. Nobody did anything heroic. Keep it that way."
         }
         if store.debtUnchangedFromLastWeek {
             return "Debt unchanged again. The team has entered its assigned-tasks-only era. Management will notice at the next all-hands."
@@ -398,7 +398,7 @@ struct RecapShareCardView: View {
 
     private var closingLine: String {
         if !store.isOverCapacity {
-            return "The plan fits within paid hours. Carry this discipline into next week."
+            return "The plan fits within paid hours. Nobody did anything heroic. Keep it that way."
         }
         if store.debtUnchangedFromLastWeek {
             return "Debt unchanged again. The team has entered its assigned-tasks-only era. Management will notice at the next all-hands."

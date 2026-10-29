@@ -11,7 +11,9 @@ enum StarterAgreements {
     static let all = [
         "No routine after-hours replies",
         "No new work without dropping something",
-        "No meetings without a stated purpose"
+        "No meetings without a stated purpose",
+        "No meetings that could have been an email",
+        "Fridays are for finishing, not starting"
     ]
 }
 
@@ -160,7 +162,7 @@ struct AgreementsView: View {
                 .foregroundStyle(.secondary)
             Text("No agreements yet")
                 .font(.subheadline.weight(.medium))
-            Text("Rules for what the team will no longer absorb — written by the team, checked in weekly, kept with the team.")
+            Text("Rules for what the team will no longer absorb — written by the team, checked in weekly. Every rule here ends in an earlier log-off.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

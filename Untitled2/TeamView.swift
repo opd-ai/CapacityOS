@@ -37,7 +37,7 @@ struct TeamView: View {
                 } header: {
                     Text("Available Hours This Week")
                 } footer: {
-                    Text("Each member sets their own realistically available, paid hours. The board totals them automatically.")
+                    Text("Each member sets their own realistically available, paid hours. The board totals them automatically. Rounding down is not just allowed; it is encouraged.")
                 }
 
                 Section {
@@ -184,7 +184,7 @@ struct TeamView: View {
                     newMemberName = ""
                 }
             } message: {
-                Text("New members add their own weekly hours.")
+                Text("New members add their own weekly hours. Fewer is fine.")
             }
         }
     }

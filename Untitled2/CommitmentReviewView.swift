@@ -177,7 +177,7 @@ struct CommitmentReviewView: View {
                 }
             }
 
-            Text("Flagging is visible to the team only.")
+            Text("Flagging is visible to the team only. It is the polite way to say no.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -335,7 +335,7 @@ struct CommitmentReviewView: View {
                 .font(.title3.weight(.semibold))
 
             if !store.isOverCapacity {
-                Text("The plan currently fits within paid hours. Decisions to drop, defer, or reduce are recorded when it doesn't.")
+                Text("The plan fits within paid hours. Enjoy it while it lasts — decisions unlock the moment it doesn't.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }

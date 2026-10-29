@@ -29,7 +29,7 @@ struct MeetingTaxCard: View {
                         .font(.footnote)
                         .fixedSize(horizontal: false, vertical: true)
                     if store.meetingHoursReturnedThisWeek > 0 {
-                        Text("\(formatHours(store.meetingHoursReturnedThisWeek))h returned by canceled or shortened meetings.")
+                        Text("\(formatHours(store.meetingHoursReturnedThisWeek))h returned by canceled or shortened meetings. Canceling counts as productivity here.")
                             .font(.caption)
                             .foregroundStyle(.green)
                     }
@@ -89,7 +89,7 @@ struct MeetingEntryRow: View {
 
     private var kindLabel: String {
         switch entry.kind {
-        case .held: return "Held"
+        case .held: return "Held (alas)"
         case .canceled: return "Canceled"
         case .shortened: return "Shortened"
         }

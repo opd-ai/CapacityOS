@@ -102,7 +102,7 @@ struct DebtWidgetSmallView: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.secondary)
             Spacer(minLength: 0)
-            Text("No board yet.")
+            Text("No board yet. The week remains unspoiled.")
                 .font(.subheadline.weight(.medium))
                 .foregroundStyle(.secondary)
         }

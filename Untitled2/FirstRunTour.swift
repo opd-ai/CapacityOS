@@ -34,12 +34,12 @@ struct FirstRunTourView: View {
         TourCard(
             icon: "list.slash",
             title: "Stop work on purpose",
-            body: "The not-doing list keeps dropped work dropped. Every entry is a decision the team made, with a reason you can still read."
+            body: "The not-doing list keeps dropped work dropped. Stopping things is the most productive thing a team can do — this makes it official."
         ),
         TourCard(
             icon: "hand.raised",
             title: "Rules with teeth",
-            body: "Agreements are the no-new-work rules. A weekly check-in asks one question: did we hold this?"
+            body: "Agreements are the no-new-work rules. Once a week they ask a single question: did we hold this? It is the only KPI here with a soul."
         ),
         TourCard(
             icon: "key",

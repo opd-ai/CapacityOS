@@ -60,7 +60,7 @@ struct BoardView: View {
         let insights = SatiricalInsightEngine.insights(for: store)
         if !insights.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Insights")
+                Text("Unsolicited Insights")
                     .font(.title3.weight(.semibold))
                     .padding(.leading, 4)
 
@@ -416,9 +416,9 @@ struct EmptyBoardCard: View {
             Image(systemName: "tray")
                 .font(.title2)
                 .foregroundStyle(.secondary)
-            Text("No commitments yet")
+            Text("Nothing committed yet")
                 .font(.subheadline.weight(.medium))
-            Text("Add the work the team has agreed to take on, with a rough effort estimate.")
+            Text("An empty board is the dream. Add only what the team has genuinely agreed to — every line here is hours of someone's week.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

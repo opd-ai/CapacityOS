@@ -22,7 +22,7 @@ struct TeamSetupView: View {
                 } header: {
                     Text("Team Name")
                 } footer: {
-                    Text("The board belongs to the people on it. It is never shared with anyone outside this team.")
+                    Text("The board belongs to the people on it — the only stakeholders here are the people. Nothing is ever shared outside this team.")
                 }
 
                 Section {
@@ -53,7 +53,7 @@ struct TeamSetupView: View {
                 } header: {
                     Text("Members & Weekly Hours")
                 } footer: {
-                    Text("Hours should reflect paid, realistically available time — not a hopeful maximum.")
+                    Text("Hours should reflect paid, realistically available time — not a hopeful maximum. Nobody gets a prize for rounding up.")
                 }
 
                 Section {
