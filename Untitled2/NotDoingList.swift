@@ -216,6 +216,8 @@ struct NotDoingEntryRow: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
 
+            reminderControl
+
             Divider()
 
             HStack {
@@ -243,7 +245,83 @@ struct NotDoingEntryRow: View {
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
-        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: - Reminder control (optional, off by default, managed per entry)
+
+    private var reminderControl: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: reminderIcon)
+                    .font(.caption)
+                    .foregroundStyle(entry.reminderCadence == nil ? Color.secondary : .indigo)
+
+                Menu {
+                    ForEach(ReminderCadence.allCases) { cadence in
+                        Button(cadence.displayName) {
+                            withAnimation { store.enableReminder(cadence, for: entry.id) }
+                        }
+                    }
+                    if entry.reminderCadence != nil {
+                        Divider()
+                        Button("Turn off", role: .destructive) {
+                            withAnimation { store.setReminderCadence(nil, for: entry.id) }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(reminderStatusText)
+                            .font(.caption.weight(.semibold))
+                        Image(systemName: "chevron.up.chevron.down")
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(entry.reminderCadence == nil ? Color.secondary : .indigo)
+                }
+
+                Spacer()
+
+                if entry.reminderCadence != nil {
+                    Button {
+                        withAnimation { store.silenceReminder(for: entry.id) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "bell.slash.fill")
+                                .font(.caption2)
+                            Text("Silence for good")
+                                .font(.caption2.weight(.semibold))
+                        }
+                        .foregroundStyle(Color.overload)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if let cadence = entry.reminderCadence {
+                Text("Reminds \(cadence.displayName.lowercased()) — \(cadence.scheduleLabel)")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Text(entry.reminderMessage)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            if store.notificationsDenied {
+                Text("Notifications are turned off in iOS Settings, so reminders can't arrive.")
+                    .font(.caption2)
+                    .foregroundStyle(Color.overload)
+            }
+        }
+    }
+
+    private var reminderIcon: String {
+        if entry.reminderCadence != nil { return "bell.fill" }
+        return entry.reminderSilenced ? "bell.slash.fill" : "bell.slash"
+    }
+
+    private var reminderStatusText: String {
+        if entry.reminderCadence != nil { return "Reminder on" }
+        return entry.reminderSilenced ? "Silenced" : "Reminder off"
     }
 
     private var stillGoneLabel: String {

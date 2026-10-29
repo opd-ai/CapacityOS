@@ -18,6 +18,8 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var agreements: [Agreement] = []
     @Published private(set) var customMetrics: [FakeMetric] = []
     @Published private(set) var isSetUp: Bool = false
+    /// True when iOS denied notification permission — reminders are on but can't arrive.
+    @Published var notificationsDenied: Bool = false
 
     private struct SavedState: Codable {
         var teamName: String
@@ -80,6 +82,8 @@ final class CapacityStore: ObservableObject {
             isSetUp = saved.isSetUp
         }
         refreshWeekSnapshot()
+        // Keep pending local reminders in line with the entries at launch.
+        DropCreepReminderScheduler.shared.refresh(notDoingEntries)
     }
 
     // MARK: - Derived capacity figures
@@ -538,6 +542,41 @@ final class CapacityStore: ObservableObject {
     /// Warns when a commitment title matches work the team has already stopped.
     func notDoingWarning(for title: String) -> NotDoingEntry? {
         NotDoingListEngine.match(title: title, entries: notDoingEntries)
+    }
+
+    // MARK: - Drop-creep reminders (gentle local nudges that stopped work stays stopped)
+
+    /// Turns on a reminder cadence for one entry, asking iOS for notification
+    /// permission the first time. Reminders are off by default for every entry.
+    func enableReminder(_ cadence: ReminderCadence, for entryID: UUID) {
+        setReminderCadence(cadence, for: entryID)
+        Task {
+            let granted = await DropCreepReminderScheduler.shared.requestAuthorization()
+            notificationsDenied = !granted
+            if granted {
+                DropCreepReminderScheduler.shared.refresh(notDoingEntries)
+            }
+        }
+    }
+
+    /// Sets or clears the reminder cadence for one entry (nil turns it off).
+    func setReminderCadence(_ cadence: ReminderCadence?, for entryID: UUID) {
+        guard let index = notDoingEntries.firstIndex(where: { $0.id == entryID }) else { return }
+        notDoingEntries[index].reminderCadence = cadence
+        if cadence != nil {
+            notDoingEntries[index].reminderSilenced = false
+        }
+        save()
+        DropCreepReminderScheduler.shared.refresh(notDoingEntries)
+    }
+
+    /// One tap silences the reminder for good.
+    func silenceReminder(for entryID: UUID) {
+        guard let index = notDoingEntries.firstIndex(where: { $0.id == entryID }) else { return }
+        notDoingEntries[index].reminderCadence = nil
+        notDoingEntries[index].reminderSilenced = true
+        save()
+        DropCreepReminderScheduler.shared.cancel(entryID: entryID)
     }
 
     /// De-scope: adopt a smaller deliverable for a commitment. Records a Reduce decision

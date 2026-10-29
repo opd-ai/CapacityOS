@@ -257,6 +257,22 @@ struct InvisibleWorkEntry: Identifiable, Codable, Hashable {
     }
 }
 
+/// Cadence for an entry's optional reminder that keeps stopped work stopped.
+/// Off by default, chosen per entry by the team itself.
+enum ReminderCadence: String, Codable, CaseIterable, Identifiable {
+    case weekly
+    case monthly
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .weekly: return "Weekly"
+        case .monthly: return "Monthly"
+        }
+    }
+}
+
 /// An entry on the team's not-doing list: work the team explicitly stopped,
 /// so it doesn't quietly return to the plan.
 struct NotDoingEntry: Identifiable, Codable, Hashable {
@@ -270,10 +286,15 @@ struct NotDoingEntry: Identifiable, Codable, Hashable {
     var lastCheckedStillGone: Date?
     /// Set when the entry was created from a dropped commitment.
     var sourceCommitmentID: UUID?
+    /// The optional gentle reminder cadence for this entry — off by default.
+    var reminderCadence: ReminderCadence?
+    /// Set when the team silenced the reminder for good with one tap.
+    var reminderSilenced: Bool = false
 
     private enum CodingKeys: String, CodingKey {
         case id, title, project, stoppedByMemberID, stoppedAt, reason
         case hoursReturned, lastCheckedStillGone, sourceCommitmentID
+        case reminderCadence, reminderSilenced
     }
 
     init(
@@ -285,7 +306,9 @@ struct NotDoingEntry: Identifiable, Codable, Hashable {
         reason: String,
         hoursReturned: Double? = nil,
         lastCheckedStillGone: Date? = nil,
-        sourceCommitmentID: UUID? = nil
+        sourceCommitmentID: UUID? = nil,
+        reminderCadence: ReminderCadence? = nil,
+        reminderSilenced: Bool = false
     ) {
         self.id = id
         self.title = title
@@ -296,6 +319,8 @@ struct NotDoingEntry: Identifiable, Codable, Hashable {
         self.hoursReturned = hoursReturned
         self.lastCheckedStillGone = lastCheckedStillGone
         self.sourceCommitmentID = sourceCommitmentID
+        self.reminderCadence = reminderCadence
+        self.reminderSilenced = reminderSilenced
     }
 
     init(from decoder: Decoder) throws {
@@ -309,6 +334,13 @@ struct NotDoingEntry: Identifiable, Codable, Hashable {
         hoursReturned = try c.decodeIfPresent(Double.self, forKey: .hoursReturned)
         lastCheckedStillGone = try c.decodeIfPresent(Date.self, forKey: .lastCheckedStillGone)
         sourceCommitmentID = try c.decodeIfPresent(UUID.self, forKey: .sourceCommitmentID)
+        reminderCadence = try c.decodeIfPresent(ReminderCadence.self, forKey: .reminderCadence)
+        reminderSilenced = try c.decodeIfPresent(Bool.self, forKey: .reminderSilenced) ?? false
+    }
+
+    /// The gentle copy the reminder shows: when it was dropped, and the point.
+    var reminderMessage: String {
+        "This was dropped on \(stoppedAt.formatted(.dateTime.month().day())). It stays dropped."
     }
 }
 
