@@ -125,6 +125,50 @@ struct WeekRecord: Codable, Hashable {
     var debtAtStart: Double
 }
 
+/// Team-level achievements that reward reducing Commitment Debt, never doing more.
+enum AchievementType: String, Codable, CaseIterable, Identifiable {
+    case scopeCreepContained
+    case deadlineMeetsReality
+    case oneInOneOut
+    case withinPaidHours
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .scopeCreepContained: return "Scope Creep Contained"
+        case .deadlineMeetsReality: return "Deadline Meets Reality"
+        case .oneInOneOut: return "One In, One Out"
+        case .withinPaidHours: return "Within Paid Hours"
+        }
+    }
+
+    var achievementDescription: String {
+        switch self {
+        case .scopeCreepContained: return "Reduced a commitment before taking it on."
+        case .deadlineMeetsReality: return "Deferred work that did not fit the week."
+        case .oneInOneOut: return "A new commitment replaced an existing one."
+        case .withinPaidHours: return "The week's plan fit stated capacity."
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .scopeCreepContained: return "arrow.down.right.and.arrow.up.left"
+        case .deadlineMeetsReality: return "calendar.badge.checkmark"
+        case .oneInOneOut: return "arrow.left.arrow.right"
+        case .withinPaidHours: return "checkmark.seal"
+        }
+    }
+}
+
+struct EarnedAchievement: Codable, Hashable, Identifiable {
+    var type: AchievementType
+    var date: Date
+
+    var id: String { type.rawValue }
+}
+
 extension Color {
     static let overload = Color(red: 0.86, green: 0.33, blue: 0.27)
 }

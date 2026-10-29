@@ -67,6 +67,19 @@ struct TeamView: View {
                 }
 
                 Section {
+                    ForEach(AchievementType.allCases) { type in
+                        AchievementRow(
+                            type: type,
+                            earned: store.earnedAchievement(for: type)
+                        )
+                    }
+                } header: {
+                    Text("Team Achievements")
+                } footer: {
+                    Text("Earned by the team for keeping commitments within paid hours. Team-level only — no leaderboards, no streaks, no badges for skipping assigned work.")
+                }
+
+                Section {
                     HStack {
                         Text("Team Name")
                         Spacer()
@@ -103,6 +116,44 @@ struct TeamView: View {
         value.truncatingRemainder(dividingBy: 1) == 0
             ? String(Int(value))
             : String(format: "%.1f", value)
+    }
+}
+
+struct AchievementRow: View {
+    let type: AchievementType
+    let earned: EarnedAchievement?
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: earned != nil ? type.icon : "lock")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(earned != nil ? .indigo : Color.secondary.opacity(0.45))
+                .frame(width: 32, height: 32)
+                .background(Circle().fill((earned != nil ? Color.indigo : Color.secondary).opacity(0.12)))
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(type.title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(earned != nil ? .primary : .secondary)
+
+                Text(type.achievementDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer()
+
+            if let earned {
+                Text(earned.date.formatted(date: .abbreviated, time: .omitted))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Locked")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.vertical, 2)
     }
 }
 

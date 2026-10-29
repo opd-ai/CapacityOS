@@ -11,6 +11,7 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var members: [TeamMember] = []
     @Published private(set) var commitments: [Commitment] = []
     @Published private(set) var weekRecords: [WeekRecord] = []
+    @Published private(set) var achievements: [EarnedAchievement] = []
     @Published private(set) var isSetUp: Bool = false
 
     private struct SavedState: Codable {
@@ -18,13 +19,15 @@ final class CapacityStore: ObservableObject {
         var members: [TeamMember]
         var commitments: [Commitment]
         var isSetUp: Bool
+        var achievements: [EarnedAchievement]?
         var weekRecords: [WeekRecord]?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, weekRecords: [WeekRecord]) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord]) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
             self.isSetUp = isSetUp
+            self.achievements = achievements
             self.weekRecords = weekRecords
         }
 
@@ -34,6 +37,7 @@ final class CapacityStore: ObservableObject {
             members = try c.decode([TeamMember].self, forKey: .members)
             commitments = try c.decode([Commitment].self, forKey: .commitments)
             isSetUp = try c.decode(Bool.self, forKey: .isSetUp)
+            achievements = try c.decodeIfPresent([EarnedAchievement].self, forKey: .achievements) ?? []
             weekRecords = try c.decodeIfPresent([WeekRecord].self, forKey: .weekRecords) ?? []
         }
     }
@@ -46,6 +50,7 @@ final class CapacityStore: ObservableObject {
             teamName = saved.teamName
             members = saved.members
             commitments = saved.commitments
+            achievements = saved.achievements ?? []
             weekRecords = saved.weekRecords ?? []
             isSetUp = saved.isSetUp
         }
@@ -106,7 +111,13 @@ final class CapacityStore: ObservableObject {
         let current = WeekClock.weekStart()
         if let last = weekRecords.last,
            WeekClock.weekStart(from: last.weekStart) == current {
+            checkWithinPaidHours()
             return
+        }
+        // New week: the previous week is closing as we found it. If its plan fit the
+        // team's stated capacity, that week earned Within Paid Hours.
+        if isSetUp, !members.isEmpty, availableHours > 0, commitmentDebt <= 0.001 {
+            award(.withinPaidHours)
         }
         weekRecords.append(WeekRecord(weekStart: current, debtAtStart: commitmentDebt))
         if weekRecords.count > 26 {
@@ -161,6 +172,10 @@ final class CapacityStore: ObservableObject {
         guard !toAdd.title.isEmpty, toAdd.estimatedHours > 0 else { return }
         if toAdd.project.isEmpty { toAdd.project = "Unassigned" }
         commitments.append(toAdd)
+        // One In, One Out: the new commitment replaces one the team already let go this week.
+        checkOneInOneOut()
+        // Adding without pushing the plan past stated capacity is still Within Paid Hours.
+        checkWithinPaidHours()
         save()
     }
 
@@ -198,7 +213,50 @@ final class CapacityStore: ObservableObject {
             targetWeekStart: type == .deferred ? targetWeekStart : nil,
             newHours: type == .reduced ? newHours : nil
         )
+        switch type {
+        case .reduced:
+            award(.scopeCreepContained)
+            checkOneInOneOut()
+        case .deferred:
+            award(.deadlineMeetsReality)
+        case .dropped:
+            checkOneInOneOut()
+        }
+        // If the decisions brought the plan inside stated capacity, that counts.
+        checkWithinPaidHours()
         save()
+    }
+
+    // MARK: - Team achievements (earned by the team, never by individuals)
+
+    func earnedAchievement(for type: AchievementType) -> EarnedAchievement? {
+        achievements.first { $0.type == type }
+    }
+
+    private func award(_ type: AchievementType) {
+        guard !achievements.contains(where: { $0.type == type }) else { return }
+        achievements.append(EarnedAchievement(type: type, date: Date()))
+    }
+
+    /// One In, One Out: a commitment was added in the same week one was let go.
+    private func checkOneInOneOut() {
+        let weekStart = WeekClock.weekStart()
+        let letGoThisWeek = commitments.contains { commitment in
+            guard let resolution = commitment.resolution, resolution.type == .dropped else { return false }
+            return WeekClock.weekStart(from: resolution.decidedAt) == weekStart
+        }
+        let addedThisWeek = commitments.contains { WeekClock.weekStart(from: $0.createdAt) == weekStart }
+        if letGoThisWeek && addedThisWeek {
+            award(.oneInOneOut)
+        }
+    }
+
+    /// Within Paid Hours: the week's plan fits the team's stated capacity.
+    private func checkWithinPaidHours() {
+        guard isSetUp, !members.isEmpty, availableHours > 0, !activeCommitments.isEmpty else { return }
+        if commitmentDebt <= 0.001 {
+            award(.withinPaidHours)
+        }
     }
 
     // MARK: - Persistence (local to this device's team space only)
@@ -209,6 +267,7 @@ final class CapacityStore: ObservableObject {
             members: members,
             commitments: commitments,
             isSetUp: isSetUp,
+            achievements: achievements,
             weekRecords: weekRecords
         )
         if let data = try? JSONEncoder().encode(state) {
