@@ -24,6 +24,9 @@ struct CircleChatView: View {
     @State private var showCensusComposer = false
     @State private var showPactComposer = false
     @State private var pendingAttach: CircleConnectionEngine.CircleLiveMessage?
+    @State private var minutes: SessionMinutesSnapshot?
+    @State private var sawLiveSession = false
+    @State private var liveSince: Date?
 
     private var circleID: UUID { circle.id }
     private var messages: [CircleConnectionEngine.CircleLiveMessage] {
@@ -49,7 +52,20 @@ struct CircleChatView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button("Done") { dismiss() }
+                    Button("Done") { finishSession() }
+                }
+            }
+            .onAppear {
+                // The circle may already be live when the chat opens.
+                if isLive && !sawLiveSession {
+                    sawLiveSession = true
+                    liveSince = Date()
+                }
+            }
+            .onChange(of: state) { _, _ in
+                if isLive && !sawLiveSession {
+                    sawLiveSession = true
+                    liveSince = Date()
                 }
             }
         }
@@ -86,6 +102,28 @@ struct CircleChatView: View {
         .sheet(item: $pendingAttach) { message in
             PledgeAttachSheet(store: store, links: links, circleID: circleID, message: message)
                 .presentationDetents([.medium])
+        }
+        .sheet(item: $minutes) { snapshot in
+            SessionMinutesSheet(snapshot: snapshot) {
+                // The minutes were read; now the circle is left for good.
+                dismiss()
+            }
+        }
+    }
+
+    /// Leaving a circle that was live offers its Session Minutes — a read-only
+    /// record of collective action while connected. Nothing is persisted: the
+    /// snapshot is built in memory at this instant and dies with the sheet.
+    private func finishSession() {
+        if sawLiveSession {
+            minutes = SessionMinutesSnapshot.build(
+                circle: circle,
+                links: links,
+                circleID: circleID,
+                liveSince: liveSince ?? Date()
+            )
+        } else {
+            dismiss()
         }
     }
 
