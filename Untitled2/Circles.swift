@@ -308,6 +308,7 @@ private struct CircleCard: View {
     @ObservedObject var links: CircleConnectionEngine
     @State private var showInvite = false
     @State private var showConnection = false
+    @State private var showChat = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -330,18 +331,33 @@ private struct CircleCard: View {
                 Spacer()
             }
 
-            Button {
-                showInvite = true
-            } label: {
-                Label(inviteButtonTitle, systemImage: "qrcode")
-                    .font(.caption.weight(.semibold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 8)
-                    .background(Color.indigo.opacity(0.12))
-                    .foregroundStyle(.indigo)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            HStack(spacing: 8) {
+                Button {
+                    showChat = true
+                } label: {
+                    Label("Chat", systemImage: "bubble.left.and.bubble.right")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(Color.indigo)
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
+
+                Button {
+                    showInvite = true
+                } label: {
+                    Label(inviteButtonTitle, systemImage: "qrcode")
+                        .font(.caption.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(Color.indigo.opacity(0.12))
+                        .foregroundStyle(.indigo)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
 
             connectionRow
 
@@ -374,6 +390,10 @@ private struct CircleCard: View {
         }
         .sheet(isPresented: $showConnection) {
             CircleConnectionView(store: store, links: links, circleID: circle.id)
+        }
+        .sheet(isPresented: $showChat) {
+            CircleChatView(store: store, links: links, circle: circle)
+                .presentationDetents([.large])
         }
     }
 

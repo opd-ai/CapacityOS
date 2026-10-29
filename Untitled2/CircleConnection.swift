@@ -450,6 +450,9 @@ final class CircleSession: NSObject {
     private var fallbackTimer: DispatchWorkItem?
     private var pongsPending = 0
     private(set) var lastPingSummary: String?
+    /// Fired for every live-only app payload that arrives, with the sender's
+    /// peer id. Nothing here is ever persisted.
+    var onAppPayload: ((String, Data) -> Void)?
 
     init(circleID: UUID, relayEnabled: Bool) {
         self.circleID = circleID
@@ -569,6 +572,10 @@ final class CircleSession: NSObject {
                 if message.kind == "pong" && self.pongsPending > 0 {
                     self.pongsPending -= 1
                     self.updatePingSummary()
+                } else if message.kind == "app",
+                          let body = message.body,
+                          let data = body.data(using: .utf8) {
+                    self.onAppPayload?(peerID, data)
                 }
             }
         ).withSignalSender { [weak self] signal in
@@ -685,6 +692,9 @@ final class CircleConnectionEngine: ObservableObject {
         session.onSessionChanged = { [weak self, circleID = circle.id] in
             self?.publishState(for: circleID)
         }
+        session.onAppPayload = { [weak self, circleID = circle.id] peerID, data in
+            self?.receiveAppPayload(from: peerID, data: data, circleID: circleID)
+        }
         sessions[circle.id] = session
         session.start(endpoint: url)
         states[circle.id] = .connecting
@@ -718,6 +728,189 @@ final class CircleConnectionEngine: ObservableObject {
         states[circleID] = session.currentState
         if let summary = session.lastPingSummary {
             summaries[circleID] = summary
+        }
+    }
+
+    // MARK: - Live circle messaging (in-memory only)
+
+    /// One live-only item in a circle's feed. It exists only in memory:
+    /// nothing is written to disk, there is no archive, and when the session
+    /// ends the room is empty again.
+    struct CircleLiveMessage: Identifiable, Equatable {
+        enum Kind: String { case text, poll, decision }
+        enum Delivery: Equatable {
+            case delivered(Int)
+            case undelivered
+        }
+
+        let id: UUID
+        let senderPeerID: String
+        let senderName: String
+        let kind: Kind
+        let text: String
+        let options: [String]
+        var votes: [String: String] = [:]
+        var confirms: Set<String> = []
+        let sentAt: Date
+        var delivery: Delivery = .undelivered
+    }
+
+    /// What actually travels the wire. Display names ride along — they are
+    /// temporary labels the circle already knows, not directory data.
+    private struct LivePayload: Codable {
+        var id: UUID
+        var type: String // "text", "poll", "decision", "vote", "confirm"
+        var text: String?
+        var options: [String]?
+        var choice: String?
+        var senderName: String?
+        var messageID: UUID?
+    }
+
+    @Published private(set) var feeds: [UUID: [CircleLiveMessage]] = [:]
+
+    private func append(_ message: CircleLiveMessage, to circleID: UUID) {
+        feeds[circleID, default: []].append(message)
+    }
+
+    private func update(_ messageID: UUID, circleID: UUID, _ mutate: (inout CircleLiveMessage) -> Void) {
+        guard feeds[circleID] != nil,
+              let index = feeds[circleID]?.firstIndex(where: { $0.id == messageID })
+        else { return }
+        mutate(&feeds[circleID]![index])
+    }
+
+    private func deliver(_ payload: LivePayload, mine: CircleLiveMessage, circleID: UUID) {
+        guard let data = try? JSONEncoder().encode(payload), let session = sessions[circleID] else {
+            append(mine, to: circleID)
+            return
+        }
+        let reached = session.broadcast(data)
+        var mine = mine
+        mine.delivery = reached > 0 ? .delivered(reached) : .undelivered
+        append(mine, to: circleID)
+    }
+
+    /// The peer id this device is using inside the circle right now.
+    func selfPeerID(for circleID: UUID) -> String? {
+        sessions[circleID]?.selfPeerID
+    }
+
+    func feed(for circleID: UUID) -> [CircleLiveMessage] {
+        feeds[circleID] ?? []
+    }
+
+    func sendText(_ text: String, circleID: UUID, senderName: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let mine = CircleLiveMessage(
+            id: UUID(),
+            senderPeerID: selfPeerID(for: circleID) ?? "self",
+            senderName: senderName,
+            kind: .text,
+            text: trimmed,
+            options: [],
+            sentAt: Date()
+        )
+        deliver(
+            LivePayload(id: mine.id, type: "text", text: trimmed, senderName: senderName),
+            mine: mine,
+            circleID: circleID
+        )
+    }
+
+    func sendPoll(question: String, options: [String], circleID: UUID, senderName: String) {
+        let valid = options.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        guard valid.count >= 2 else { return }
+        let mine = CircleLiveMessage(
+            id: UUID(),
+            senderPeerID: selfPeerID(for: circleID) ?? "self",
+            senderName: senderName,
+            kind: .poll,
+            text: question.trimmingCharacters(in: .whitespacesAndNewlines),
+            options: valid,
+            sentAt: Date()
+        )
+        deliver(
+            LivePayload(id: mine.id, type: "poll", text: mine.text, options: valid, senderName: senderName),
+            mine: mine,
+            circleID: circleID
+        )
+    }
+
+    /// Raises a team decision the circle confirms together.
+    func sendDecision(_ text: String, circleID: UUID, senderName: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let mine = CircleLiveMessage(
+            id: UUID(),
+            senderPeerID: selfPeerID(for: circleID) ?? "self",
+            senderName: senderName,
+            kind: .decision,
+            text: trimmed,
+            options: [],
+            sentAt: Date()
+        )
+        deliver(
+            LivePayload(id: mine.id, type: "decision", text: trimmed, senderName: senderName),
+            mine: mine,
+            circleID: circleID
+        )
+    }
+
+    /// Tap-to-vote on a poll. Your vote updates live for everyone connected.
+    func vote(messageID: UUID, choice: String, circleID: UUID) {
+        guard let me = selfPeerID(for: circleID) else { return }
+        update(messageID, circleID: circleID) { $0.votes[me] = choice }
+        let payload = LivePayload(id: UUID(), type: "vote", choice: choice, messageID: messageID)
+        guard let data = try? JSONEncoder().encode(payload) else { return }
+        sessions[circleID]?.broadcast(data)
+    }
+
+    /// Confirms a raised decision. The card shows how many people confirmed.
+    func confirmDecision(messageID: UUID, circleID: UUID) {
+        guard let me = selfPeerID(for: circleID) else { return }
+        update(messageID, circleID: circleID) { $0.confirms.insert(me) }
+        let payload = LivePayload(id: UUID(), type: "confirm", messageID: messageID)
+        guard let data = try? JSONEncoder().encode(payload) else { return }
+        sessions[circleID]?.broadcast(data)
+    }
+
+    /// Has everyone currently online confirmed this decision?
+    func decisionFullyConfirmed(messageID: UUID, circleID: UUID) -> Bool {
+        guard let feed = feeds[circleID],
+              let message = feed.first(where: { $0.id == messageID }),
+              let me = selfPeerID(for: circleID)
+        else { return false }
+        let online = Set(sessions[circleID]?.links.values.filter { $0.channelOpen }.map { $0.peerID } ?? [])
+        return online.isSubset(of: message.confirms.union([me]))
+    }
+
+    private func receiveAppPayload(from peerID: String, data: Data, circleID: UUID) {
+        guard let payload = try? JSONDecoder().decode(LivePayload.self, from: data) else { return }
+        switch payload.type {
+        case "text", "poll", "decision":
+            let kind: CircleLiveMessage.Kind = payload.type == "poll" ? .poll : (payload.type == "decision" ? .decision : .text)
+            append(
+                CircleLiveMessage(
+                    id: payload.id,
+                    senderPeerID: peerID,
+                    senderName: payload.senderName ?? "Someone",
+                    kind: kind,
+                    text: payload.text ?? "",
+                    options: payload.options ?? [],
+                    sentAt: Date()
+                ),
+                to: circleID
+            )
+        case "vote":
+            guard let id = payload.messageID, let choice = payload.choice else { return }
+            update(id, circleID: circleID) { $0.votes[peerID] = choice }
+        case "confirm":
+            guard let id = payload.messageID else { return }
+            update(id, circleID: circleID) { $0.confirms.insert(peerID) }
+        default:
+            break
         }
     }
 }
