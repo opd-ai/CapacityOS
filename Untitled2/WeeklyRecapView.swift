@@ -7,6 +7,7 @@ import SwiftUI
 
 struct WeeklyRecapView: View {
     @ObservedObject var store: CapacityStore
+    @State private var showShareSheet = false
 
     private var remainingOverload: Double {
         max(0, store.commitmentDebt)
@@ -30,6 +31,19 @@ struct WeeklyRecapView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle("Weekly Recap")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showShareSheet = true
+                } label: {
+                    Image(systemName: "square.and.arrow.up")
+                }
+                .accessibilityLabel("Share the recap")
+            }
+        }
+        .sheet(isPresented: $showShareSheet) {
+            RecapShareSheet(store: store)
+        }
         .onAppear {
             store.refreshWeekSnapshot()
         }
