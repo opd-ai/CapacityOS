@@ -188,6 +188,14 @@ private struct LogEntryRow: View {
                             .lineLimit(1)
                     }
                 }
+
+                if resolution?.type == .deferred,
+                   let note = resolution?.note, !note.isEmpty {
+                    Text("“\(note)”")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
             }
 
             Spacer()

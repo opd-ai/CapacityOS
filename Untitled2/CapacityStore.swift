@@ -325,6 +325,17 @@ final class CapacityStore: ObservableObject {
         save()
     }
 
+    /// One-tap defer: marks the commitment deferred to next week through the same
+    /// resolution flow and attaches the team's dry, ready-made explanation. No ceremony.
+    func deferToNextWeek(_ commitmentID: UUID) {
+        guard commitments.contains(where: { $0.id == commitmentID }) else { return }
+        let nextWeekStart = WeekClock.weekStart(from: WeekClock.weekStart().addingTimeInterval(7 * 24 * 3600))
+        resolve(commitmentID, type: .deferred, targetWeekStart: nextWeekStart)
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
+        commitments[index].resolution?.note = "Deferred. The week was already spoken for."
+        save()
+    }
+
     // MARK: - Not-doing list
 
     /// Work the team has explicitly stopped, rather than letting it quietly return.

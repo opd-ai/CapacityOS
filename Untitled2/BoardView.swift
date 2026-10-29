@@ -138,12 +138,18 @@ struct BoardView: View {
 
                         VStack(spacing: 0) {
                             ForEach(items) { commitment in
-                                NavigationLink {
-                                    CommitmentReviewView(store: store, commitmentID: commitment.id)
-                                } label: {
-                                    CommitmentRow(store: store, commitment: commitment)
+                                HStack(spacing: 10) {
+                                    NavigationLink {
+                                        CommitmentReviewView(store: store, commitmentID: commitment.id)
+                                    } label: {
+                                        CommitmentRow(store: store, commitment: commitment)
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    if commitment.resolution == nil {
+                                        NotThisWeekButton(store: store, commitment: commitment)
+                                    }
                                 }
-                                .buttonStyle(.plain)
                                 if BareMinimumEngine.isActive(for: store),
                                    WeekClock.daysUntil(commitment.dueDate) < 0,
                                    commitment.resolution == nil {
@@ -417,6 +423,32 @@ struct EmptyBoardCard: View {
         .padding(.vertical, 32)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+// MARK: - One-tap defer
+
+struct NotThisWeekButton: View {
+    @ObservedObject var store: CapacityStore
+    let commitment: Commitment
+
+    var body: some View {
+        Button {
+            withAnimation {
+                store.deferToNextWeek(commitment.id)
+            }
+        } label: {
+            Label("Not this week", systemImage: "arrow.right.circle")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+        }
+        .background(Capsule().fill(Color.indigo.opacity(0.12)))
+        .foregroundStyle(.indigo)
+        .buttonStyle(.plain)
+        .padding(.trailing, 12)
+        .accessibilityLabel("Not this week")
+        .accessibilityHint("Marks this commitment deferred to next week with a ready-made explanation.")
     }
 }
 
