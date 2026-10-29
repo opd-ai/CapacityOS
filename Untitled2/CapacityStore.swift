@@ -15,6 +15,7 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var notDoingEntries: [NotDoingEntry] = []
     @Published private(set) var meetingEntries: [MeetingEntry] = []
     @Published private(set) var invisibleWorkEntries: [InvisibleWorkEntry] = []
+    @Published private(set) var agreements: [Agreement] = []
     @Published private(set) var isSetUp: Bool = false
 
     private struct SavedState: Codable {
@@ -27,8 +28,9 @@ final class CapacityStore: ObservableObject {
         var notDoingEntries: [NotDoingEntry]?
         var meetingEntries: [MeetingEntry]?
         var invisibleWorkEntries: [InvisibleWorkEntry]?
+        var agreements: [Agreement]?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry]) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement]) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
@@ -38,6 +40,7 @@ final class CapacityStore: ObservableObject {
             self.notDoingEntries = notDoingEntries
             self.meetingEntries = meetingEntries
             self.invisibleWorkEntries = invisibleWorkEntries
+            self.agreements = agreements
         }
 
         init(from decoder: Decoder) throws {
@@ -51,6 +54,7 @@ final class CapacityStore: ObservableObject {
             notDoingEntries = try c.decodeIfPresent([NotDoingEntry].self, forKey: .notDoingEntries) ?? []
             meetingEntries = try c.decodeIfPresent([MeetingEntry].self, forKey: .meetingEntries) ?? []
             invisibleWorkEntries = try c.decodeIfPresent([InvisibleWorkEntry].self, forKey: .invisibleWorkEntries) ?? []
+            agreements = try c.decodeIfPresent([Agreement].self, forKey: .agreements) ?? []
         }
     }
 
@@ -67,6 +71,7 @@ final class CapacityStore: ObservableObject {
             notDoingEntries = saved.notDoingEntries ?? []
             meetingEntries = saved.meetingEntries ?? []
             invisibleWorkEntries = saved.invisibleWorkEntries ?? []
+            agreements = saved.agreements ?? []
             isSetUp = saved.isSetUp
         }
         refreshWeekSnapshot()
@@ -157,6 +162,45 @@ final class CapacityStore: ObservableObject {
     func removeInvisibleWorkEntry(_ entry: InvisibleWorkEntry) {
         invisibleWorkEntries.removeAll { $0.id == entry.id }
         save()
+    }
+
+    // MARK: - Team agreements
+
+    /// Adopts a shared rule for what the team will no longer absorb — a starter
+    /// rule or one the team writes itself. A duplicate rule (by text) is ignored.
+    func adoptAgreement(text: String, agreedAction: String? = nil) {
+        let trimmedText = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedText.isEmpty else { return }
+        let trimmedAction = (agreedAction ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !agreements.contains(where: { $0.text.caseInsensitiveCompare(trimmedText) == .orderedSame }) else { return }
+        agreements.append(Agreement(text: trimmedText, agreedAction: trimmedAction.isEmpty ? nil : trimmedAction))
+        save()
+    }
+
+    /// Removes a rule (a decision made by the team itself).
+    func removeAgreement(_ agreement: Agreement) {
+        agreements.removeAll { $0.id == agreement.id }
+        save()
+    }
+
+    /// The weekly check-in: 'Did we hold this? Yes / Mostly / No.' Answering for
+    /// the current week records it; answering again updates this week's answer.
+    func recordCheckIn(agreementID: UUID, answer: AgreementCheckIn.Answer) {
+        guard let index = agreements.firstIndex(where: { $0.id == agreementID }) else { return }
+        let week = WeekClock.weekStart()
+        if let weekIndex = agreements[index].checkIns.firstIndex(where: { WeekClock.weekStart(from: $0.weekStart) == week }) {
+            agreements[index].checkIns[weekIndex].answer = answer
+            agreements[index].checkIns[weekIndex].loggedAt = Date()
+        } else {
+            agreements[index].checkIns.append(AgreementCheckIn(weekStart: week, answer: answer))
+        }
+        save()
+    }
+
+    /// This week's check-in for an agreement, if the team has answered it.
+    func currentWeekCheckIn(for agreement: Agreement) -> AgreementCheckIn? {
+        let week = WeekClock.weekStart()
+        return agreement.checkIns.first { WeekClock.weekStart(from: $0.weekStart) == week }
     }
 
     var projectNames: [String] {
@@ -441,7 +485,8 @@ final class CapacityStore: ObservableObject {
             weekRecords: weekRecords,
             notDoingEntries: notDoingEntries,
             meetingEntries: meetingEntries,
-            invisibleWorkEntries: invisibleWorkEntries
+            invisibleWorkEntries: invisibleWorkEntries,
+            agreements: agreements
         )
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)

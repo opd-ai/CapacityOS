@@ -34,6 +34,10 @@ struct MainTabView: View {
                 .tabItem {
                     Label("Stopped", systemImage: "list.slash")
                 }
+            AgreementsView(store: store)
+                .tabItem {
+                    Label("Agreements", systemImage: "handshake")
+                }
             TeamView(store: store)
                 .tabItem {
                     Label("Team", systemImage: "person.2")

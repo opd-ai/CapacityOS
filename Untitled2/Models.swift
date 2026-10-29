@@ -312,6 +312,84 @@ struct NotDoingEntry: Identifiable, Codable, Hashable {
     }
 }
 
+/// One weekly check-in on a team agreement: 'Did we hold this?'
+struct AgreementCheckIn: Codable, Hashable {
+    enum Answer: String, Codable {
+        case held
+        case mostly
+        case missed
+
+        var displayName: String {
+            switch self {
+            case .held: return "Yes"
+            case .mostly: return "Mostly"
+            case .missed: return "No"
+            }
+        }
+
+        var color: Color {
+            switch self {
+            case .held: return .green
+            case .mostly: return .orange
+            case .missed: return .overload
+            }
+        }
+    }
+
+    var weekStart: Date
+    var answer: Answer
+    var loggedAt: Date = Date()
+
+    private enum CodingKeys: String, CodingKey {
+        case weekStart, answer, loggedAt
+    }
+
+    init(weekStart: Date, answer: Answer, loggedAt: Date = Date()) {
+        self.weekStart = weekStart
+        self.answer = answer
+        self.loggedAt = loggedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        weekStart = try c.decode(Date.self, forKey: .weekStart)
+        answer = try c.decode(Answer.self, forKey: .answer)
+        loggedAt = try c.decodeIfPresent(Date.self, forKey: .loggedAt) ?? Date()
+    }
+}
+
+/// A shared team rule for what the team will no longer absorb, with the team's
+/// agreed action and a weekly check-in history. Team-owned only — nothing is
+/// sent to management, now or ever.
+struct Agreement: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var text: String
+    var agreedAction: String?
+    var adoptedAt: Date = Date()
+    var checkIns: [AgreementCheckIn] = []
+
+    private enum CodingKeys: String, CodingKey {
+        case id, text, agreedAction, adoptedAt, checkIns
+    }
+
+    init(id: UUID = UUID(), text: String, agreedAction: String? = nil, adoptedAt: Date = Date(), checkIns: [AgreementCheckIn] = []) {
+        self.id = id
+        self.text = text
+        self.agreedAction = agreedAction
+        self.adoptedAt = adoptedAt
+        self.checkIns = checkIns
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        text = try c.decode(String.self, forKey: .text)
+        agreedAction = try c.decodeIfPresent(String.self, forKey: .agreedAction)
+        adoptedAt = try c.decodeIfPresent(Date.self, forKey: .adoptedAt) ?? Date()
+        checkIns = try c.decodeIfPresent([AgreementCheckIn].self, forKey: .checkIns) ?? []
+    }
+}
+
 /// Team-level achievements that reward reducing Commitment Debt, never doing more.
 enum AchievementType: String, Codable, CaseIterable, Identifiable {
     case scopeCreepContained
