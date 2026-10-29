@@ -17,6 +17,9 @@ struct WeeklyRecapView: View {
             VStack(spacing: 20) {
                 statCards
                 debtChart
+                if !store.invisibleWorkEntries.isEmpty {
+                    invisibleWorkSection
+                }
                 changesSection
                 closingCard
             }
@@ -106,6 +109,33 @@ struct WeeklyRecapView: View {
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 20))
         .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+    }
+
+    // MARK: - Invisible work
+
+    private var invisibleWorkSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Invisible Work")
+                .font(.title3.weight(.semibold))
+                .padding(.leading, 4)
+
+            VStack(spacing: 0) {
+                ForEach(Array(store.invisibleWorkEntries.enumerated()), id: \.element.id) { index, entry in
+                    InvisibleWorkEntryRow(store: store, entry: entry)
+                    if index < store.invisibleWorkEntries.count - 1 {
+                        Divider().padding(.leading, 58)
+                    }
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+
+            Text("Not in the plan. Still happening. \(fmt(store.invisibleWorkHours))h a week counts against available hours.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
+        }
     }
 
     // MARK: - What changed

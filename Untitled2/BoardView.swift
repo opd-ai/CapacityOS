@@ -19,6 +19,7 @@ struct BoardView: View {
                 VStack(spacing: 20) {
                     CapacityCard(store: store, maxScale: maxScale)
                     MeetingTaxCard(store: store)
+                    InvisibleWorkCard(store: store)
                     bareMinimumBanner
                     insightsSection
                     commitmentsSection

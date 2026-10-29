@@ -197,6 +197,64 @@ struct MeetingEntry: Identifiable, Codable, Hashable {
     }
 }
 
+/// Recurring coordination, cleanup, and emotional labor that was never in the plan.
+/// Team-based totals only — no individual attribution, ever.
+struct InvisibleWorkEntry: Identifiable, Codable, Hashable {
+    enum Category: String, Codable, CaseIterable, Identifiable {
+        case coordination
+        case cleanup
+        case emotionalLabor
+        case other
+
+        var id: String { rawValue }
+
+        var displayName: String {
+            switch self {
+            case .coordination: return "Coordination"
+            case .cleanup: return "Cleanup"
+            case .emotionalLabor: return "Emotional labor"
+            case .other: return "Other"
+            }
+        }
+
+        var icon: String {
+            switch self {
+            case .coordination: return "arrow.triangle.branch"
+            case .cleanup: return "paintbrush"
+            case .emotionalLabor: return "heart"
+            case .other: return "ellipsis"
+            }
+        }
+    }
+
+    var id = UUID()
+    var category: Category
+    var weeklyHours: Double
+    var startedAt: Date
+    var loggedAt: Date = Date()
+
+    private enum CodingKeys: String, CodingKey {
+        case id, category, weeklyHours, startedAt, loggedAt
+    }
+
+    init(id: UUID = UUID(), category: Category, weeklyHours: Double, startedAt: Date, loggedAt: Date = Date()) {
+        self.id = id
+        self.category = category
+        self.weeklyHours = weeklyHours
+        self.startedAt = startedAt
+        self.loggedAt = loggedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        category = try c.decode(Category.self, forKey: .category)
+        weeklyHours = try c.decode(Double.self, forKey: .weeklyHours)
+        startedAt = try c.decode(Date.self, forKey: .startedAt)
+        loggedAt = try c.decodeIfPresent(Date.self, forKey: .loggedAt) ?? Date()
+    }
+}
+
 /// An entry on the team's not-doing list: work the team explicitly stopped,
 /// so it doesn't quietly return to the plan.
 struct NotDoingEntry: Identifiable, Codable, Hashable {

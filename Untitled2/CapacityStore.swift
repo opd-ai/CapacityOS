@@ -14,6 +14,7 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var achievements: [EarnedAchievement] = []
     @Published private(set) var notDoingEntries: [NotDoingEntry] = []
     @Published private(set) var meetingEntries: [MeetingEntry] = []
+    @Published private(set) var invisibleWorkEntries: [InvisibleWorkEntry] = []
     @Published private(set) var isSetUp: Bool = false
 
     private struct SavedState: Codable {
@@ -25,8 +26,9 @@ final class CapacityStore: ObservableObject {
         var weekRecords: [WeekRecord]?
         var notDoingEntries: [NotDoingEntry]?
         var meetingEntries: [MeetingEntry]?
+        var invisibleWorkEntries: [InvisibleWorkEntry]?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry]) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry]) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
@@ -35,6 +37,7 @@ final class CapacityStore: ObservableObject {
             self.weekRecords = weekRecords
             self.notDoingEntries = notDoingEntries
             self.meetingEntries = meetingEntries
+            self.invisibleWorkEntries = invisibleWorkEntries
         }
 
         init(from decoder: Decoder) throws {
@@ -47,6 +50,7 @@ final class CapacityStore: ObservableObject {
             weekRecords = try c.decodeIfPresent([WeekRecord].self, forKey: .weekRecords) ?? []
             notDoingEntries = try c.decodeIfPresent([NotDoingEntry].self, forKey: .notDoingEntries) ?? []
             meetingEntries = try c.decodeIfPresent([MeetingEntry].self, forKey: .meetingEntries) ?? []
+            invisibleWorkEntries = try c.decodeIfPresent([InvisibleWorkEntry].self, forKey: .invisibleWorkEntries) ?? []
         }
     }
 
@@ -62,6 +66,7 @@ final class CapacityStore: ObservableObject {
             weekRecords = saved.weekRecords ?? []
             notDoingEntries = saved.notDoingEntries ?? []
             meetingEntries = saved.meetingEntries ?? []
+            invisibleWorkEntries = saved.invisibleWorkEntries ?? []
             isSetUp = saved.isSetUp
         }
         refreshWeekSnapshot()
@@ -102,8 +107,8 @@ final class CapacityStore: ObservableObject {
         meetingsThisWeek.reduce(0) { $0 + $1.hoursReturned }
     }
 
-    /// Stated capacity minus the meeting tax — what the week's plan is judged against.
-    var effectiveAvailableHours: Double { max(0, availableHours - meetingTaxThisWeek) }
+    /// Stated capacity minus the meeting tax and invisible work — what the week's plan is judged against.
+    var effectiveAvailableHours: Double { max(0, availableHours - meetingTaxThisWeek - invisibleWorkHours) }
 
     /// Logs a meeting for this week. Logging a cancellation or shortening awards
     /// the team-level Meeting Canceled badge with the hours returned.
@@ -126,6 +131,31 @@ final class CapacityStore: ObservableObject {
     /// Removes a logged entry (a correction made by the team itself).
     func removeMeetingEntry(_ entry: MeetingEntry) {
         meetingEntries.removeAll { $0.id == entry.id }
+        save()
+    }
+
+    // MARK: - Invisible work
+
+    /// Recurring coordination, cleanup, and emotional labor that was never in the plan.
+    var invisibleWorkHours: Double {
+        invisibleWorkEntries.reduce(0) { $0 + $1.weeklyHours }
+    }
+
+    func addInvisibleWorkEntry(category: InvisibleWorkEntry.Category, weeklyHours: Double, startedAt: Date) {
+        guard weeklyHours > 0 else { return }
+        invisibleWorkEntries.append(
+            InvisibleWorkEntry(
+                category: category,
+                weeklyHours: min(30, max(0.5, weeklyHours)),
+                startedAt: startedAt
+            )
+        )
+        save()
+    }
+
+    /// Removes an entry (a correction made by the team itself).
+    func removeInvisibleWorkEntry(_ entry: InvisibleWorkEntry) {
+        invisibleWorkEntries.removeAll { $0.id == entry.id }
         save()
     }
 
@@ -399,7 +429,8 @@ final class CapacityStore: ObservableObject {
             achievements: achievements,
             weekRecords: weekRecords,
             notDoingEntries: notDoingEntries,
-            meetingEntries: meetingEntries
+            meetingEntries: meetingEntries,
+            invisibleWorkEntries: invisibleWorkEntries
         )
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)
