@@ -18,8 +18,10 @@ struct BoardView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     CapacityCard(store: store, maxScale: maxScale)
+                    HeroicsAlertCard(store: store)
                     MeetingTaxCard(store: store)
                     InvisibleWorkCard(store: store)
+                    SynergyMeterCard(store: store)
                     bareMinimumBanner
                     insightsSection
                     commitmentsSection

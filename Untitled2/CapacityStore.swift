@@ -203,6 +203,57 @@ final class CapacityStore: ObservableObject {
         return agreement.checkIns.first { WeekClock.weekStart(from: $0.weekStart) == week }
     }
 
+    // MARK: - Synergy meter & heroics (team-level fake metrics fed by real team data)
+
+    /// Overdue commitments still on the board.
+    var overdueCommitments: [Commitment] {
+        activeCommitments.filter { WeekClock.daysUntil($0.dueDate) < 0 }
+    }
+
+    /// Hours tied up in overdue work that is still outstanding.
+    var overdueHours: Double {
+        overdueCommitments.reduce(0) { $0 + $1.estimatedHours }
+    }
+
+    /// The synergy meter: a corporate-metrics decoration fed by the team's real,
+    /// collective acts of declining work — drops, defers, de-scopes, and agreements
+    /// held this week. It can only rise. That is the satire, and it stays at team level.
+    var synergyPercent: Int {
+        var score = 0
+        score += commitments.filter { $0.resolution?.type == .dropped }.count * 15
+        score += commitments.filter { $0.resolution?.type == .deferred }.count * 10
+        score += commitments.filter { $0.resolution?.type == .reduced }.count * 12
+        for agreement in agreements {
+            if let answer = currentWeekCheckIn(for: agreement)?.answer {
+                if answer == .held {
+                    score += 8
+                } else if answer == .mostly {
+                    score += 4
+                }
+            }
+        }
+        return min(99, score)
+    }
+
+    /// Whether the meter moved this week — any decline or agreement check-in recorded.
+    var synergyIsClimbing: Bool {
+        let week = WeekClock.weekStart()
+        if commitments.contains(where: { commitment in
+            guard let resolution = commitment.resolution else { return false }
+            return WeekClock.weekStart(from: resolution.decidedAt) == week
+        }) {
+            return true
+        }
+        return agreements.contains { currentWeekCheckIn(for: $0) != nil }
+    }
+
+    /// Heroics detected: the plan depends on unpaid overtime — committed hours far
+    /// exceed stated capacity while overdue items are still outstanding.
+    var heroicsDetected: Bool {
+        guard isOverCapacity, !overdueCommitments.isEmpty else { return false }
+        return commitmentDebt > max(8, effectiveAvailableHours * 0.25)
+    }
+
     var projectNames: [String] {
         Array(Set(activeCommitments.map(\.project))).sorted()
     }
