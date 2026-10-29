@@ -138,3 +138,49 @@ enum SatiricalInsightEngine {
             : String(format: "%.1f", value)
     }
 }
+// MARK: - Bare Minimum Conditions
+
+struct QuietQuitSuggestion {
+    let line: String
+    let type: ResolutionType
+}
+
+@MainActor
+enum BareMinimumEngine {
+    static func isActive(for store: CapacityStore) -> Bool {
+        guard store.isSetUp, store.isOverCapacity else { return false }
+        return store.weeksDebtPersisted >= 2
+    }
+
+    /// The banner escalates in dryness the longer the debt persists.
+    static func bannerText(for store: CapacityStore) -> String {
+        let weeks = store.weeksDebtPersisted
+        if weeks >= 4 {
+            return "Week \(weeks) of unchanged debt. The plan has been accepted exactly as written. Nothing more, nothing earlier, no follow-ups after 5."
+        }
+        if weeks >= 3 {
+            return "The overload is now official. Scope is whatever the document says it is. Hours remain the hours."
+        }
+        return "Persistent overload detected. Defaulting to doing exactly what was written down. Nothing more, nothing earlier."
+    }
+
+    /// One suggested quiet-quitting response per overdue commitment, deterministic per commitment.
+    static func suggestion(for commitment: Commitment) -> QuietQuitSuggestion {
+        let reduce = QuietQuitSuggestion(
+            line: "Complete the written scope. Reply \u{201C}per my last email\u{201D}. Log off at 5.",
+            type: .reduced
+        )
+        let deferIt = QuietQuitSuggestion(
+            line: "The deadline has been moved to next week. By then it will be someone else's problem.",
+            type: .deferred
+        )
+        let drop = QuietQuitSuggestion(
+            line: "This has been quietly retired. It will be missed briefly, in a meeting that could have been an email.",
+            type: .dropped
+        )
+        var options = [reduce, deferIt, drop]
+        if commitment.estimatedHours <= 1 { options.removeFirst() } // nothing meaningful to reduce
+        let index = abs(commitment.id.hashValue) % options.count
+        return options[index]
+    }
+}

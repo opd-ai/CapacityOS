@@ -106,6 +106,18 @@ final class CapacityStore: ObservableObject {
         return abs(lastWeek - commitmentDebt) < 0.05
     }
 
+    /// How many consecutive week snapshots opened with the same over-capacity debt.
+    /// Two or more means the overload has persisted unchanged across weeks.
+    var weeksDebtPersisted: Int {
+        guard isOverCapacity else { return 0 }
+        var count = 0
+        for record in weekRecords.reversed() {
+            guard abs(record.debtAtStart - commitmentDebt) < 0.05 else { break }
+            count += 1
+        }
+        return count
+    }
+
     /// Records the current week's opening debt, one snapshot per week.
     func refreshWeekSnapshot() {
         let current = WeekClock.weekStart()

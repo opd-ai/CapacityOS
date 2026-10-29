@@ -18,6 +18,7 @@ struct BoardView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     CapacityCard(store: store, maxScale: maxScale)
+                    bareMinimumBanner
                     insightsSection
                     commitmentsSection
                 }
@@ -73,6 +74,37 @@ struct BoardView: View {
         }
     }
 
+    @ViewBuilder
+    private var bareMinimumBanner: some View {
+        if BareMinimumEngine.isActive(for: store) {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: "moon.zzz")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(Color.overload)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.overload.opacity(0.12)))
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("BARE MINIMUM CONDITIONS")
+                        .font(.caption.weight(.bold))
+                        .kerning(0.8)
+                        .foregroundStyle(Color.overload)
+                    Text(BareMinimumEngine.bannerText(for: store))
+                        .font(.footnote)
+                        .foregroundStyle(.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
     private var commitmentsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Commitments")
@@ -110,6 +142,11 @@ struct BoardView: View {
                                     CommitmentRow(store: store, commitment: commitment)
                                 }
                                 .buttonStyle(.plain)
+                                if BareMinimumEngine.isActive(for: store),
+                                   WeekClock.daysUntil(commitment.dueDate) < 0,
+                                   commitment.resolution == nil {
+                                    QuietQuitSuggestionCard(store: store, commitment: commitment)
+                                }
                                 if commitment.id != items.last?.id {
                                     Divider().padding(.leading, 62)
                                 }
@@ -370,5 +407,74 @@ struct EmptyBoardCard: View {
         .padding(.vertical, 32)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+// MARK: - Bare minimum suggested responses
+
+struct QuietQuitSuggestionCard: View {
+    @ObservedObject var store: CapacityStore
+    let commitment: Commitment
+
+    private var suggestion: QuietQuitSuggestion {
+        BareMinimumEngine.suggestion(for: commitment)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "moon.zzz")
+                .font(.caption.weight(.bold))
+                .foregroundStyle(Color.overload)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("SUGGESTED RESPONSE")
+                    .font(.caption2.weight(.semibold))
+                    .kerning(0.6)
+                    .foregroundStyle(.secondary)
+
+                Text(suggestion.line)
+                    .font(.footnote)
+                    .foregroundStyle(.primary)
+
+                Button {
+                    adopt()
+                } label: {
+                    Text("Adopt")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 6)
+                }
+                .background(Capsule().fill(Color.overload.opacity(0.14)))
+                .foregroundStyle(Color.overload)
+                .buttonStyle(.plain)
+                .accessibilityHint("Records this as a team decision in the resolution flow.")
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Color.overload.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 12)
+        .accessibilityElement(children: .combine)
+    }
+
+    private func adopt() {
+        let targetWeek: Date? = suggestion.type == .deferred
+            ? Calendar.current.date(byAdding: .weekOfYear, value: 1, to: Date())
+            : nil
+        let newHours: Double? = suggestion.type == .reduced
+            ? max(0.5, commitment.estimatedHours / 2)
+            : nil
+        withAnimation {
+            store.resolve(
+                commitment.id,
+                type: suggestion.type,
+                targetWeekStart: targetWeek,
+                newHours: newHours
+            )
+        }
     }
 }
