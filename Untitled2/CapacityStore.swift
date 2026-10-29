@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import WidgetKit
 
 @MainActor
 final class CapacityStore: ObservableObject {
@@ -590,6 +591,14 @@ final class CapacityStore: ObservableObject {
     func removeMember(_ member: TeamMember) {
         members.removeAll { $0.id == member.id }
         commitments.removeAll { $0.ownerID == member.id }
+        // A departed member can't be the one head the work lives in. Dropping
+        // their name from a knowledge tag either clears the tag or, when a
+        // second capable name remains, keeps it honest.
+        for index in commitments.indices {
+            guard var tag = commitments[index].soleKnowledgeTag else { continue }
+            tag.capableMemberIDs.removeAll { $0 == member.id }
+            commitments[index].soleKnowledgeTag = tag.capableMemberIDs.isEmpty ? nil : tag
+        }
         save()
     }
 
@@ -1184,7 +1193,15 @@ final class CapacityStore: ObservableObject {
     /// Local-only: nothing leaves the device, and there is no background
     /// refresh — the widget shows the board as the team last left it.
     private func writeWidgetSnapshot() {
-        guard let defaults = UserDefaults(suiteName: "group.com.organizationName.Untitled2.shared") else { return }
+        let defaults = UserDefaults(suiteName: "group.com.organizationName.Untitled2.shared")
+        // Before team setup there is no board to summarize: clear any stale
+        // snapshot so the widget shows its own honest empty state instead of
+        // a zero-debt week that never happened.
+        guard isSetUp, let defaults else {
+            defaults?.removeObject(forKey: "capacityos.widget.snapshot.v1")
+            WidgetCenter.shared.reloadAllTimelines()
+            return
+        }
         let mostOverdue = overdueCommitments
             .map { ($0, abs(WeekClock.daysUntil($0.dueDate))) }
             .min { $0.1 > $1.1 }
@@ -1200,5 +1217,8 @@ final class CapacityStore: ObservableObject {
         if let data = try? JSONEncoder().encode(payload) {
             defaults.set(data, forKey: "capacityos.widget.snapshot.v1")
         }
+        // The board just changed: ask the widget to re-read the snapshot now
+        // rather than waiting for the system's next scheduled refresh.
+        WidgetCenter.shared.reloadAllTimelines()
     }
 }
