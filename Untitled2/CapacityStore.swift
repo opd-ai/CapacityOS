@@ -643,6 +643,28 @@ final class CapacityStore: ObservableObject {
         save()
     }
 
+    /// Issues a new single-use invite for a circle. Issuing one consumes the
+    /// previous invite, so only one live invite exists per circle.
+    func issueInvite(for circleID: UUID) {
+        guard let index = circles.firstIndex(where: { $0.id == circleID }) else { return }
+        circles[index].activeInvite = CircleInvite(for: circleID)
+        save()
+    }
+
+    /// Consumes a token when someone uses it to join the circle. Returns true
+    /// only if the token matches the circle's one live invite and hasn't
+    /// expired — a used or stale token is never accepted twice.
+    func consumeInvite(circleID: UUID, token: String) -> Bool {
+        guard let index = circles.firstIndex(where: { $0.id == circleID }),
+              let invite = circles[index].activeInvite,
+              invite.token == token,
+              invite.isValid()
+        else { return false }
+        circles[index].activeInvite = nil
+        save()
+        return true
+    }
+
     // MARK: - Team achievements (earned by the team, never by individuals)
 
     func earnedAchievement(for type: AchievementType) -> EarnedAchievement? {
