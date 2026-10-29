@@ -7,6 +7,7 @@ import SwiftUI
 
 struct TeamView: View {
     @ObservedObject var store: CapacityStore
+    @ObservedObject var sync: TeamSpaceSync
     @State private var newMemberName = ""
     @State private var newMemberHours = 40.0
     @State private var showAddMember = false
@@ -131,6 +132,31 @@ struct TeamView: View {
                 }
 
                 Section {
+                    HStack(spacing: 12) {
+                        Image(systemName: "arrow.triangle.2.circlepath.icloud")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(syncIconColor)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Color.indigo.opacity(0.12)))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("iCloud Sync")
+                                .font(.subheadline.weight(.semibold))
+
+                            Text(sync.statusLine)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+                    }
+                } header: {
+                    Text("iCloud Sync")
+                } footer: {
+                    Text("Syncs through your own iCloud (private database): the board, the team's decisions, the not-doing list, agreements, templates, members, and weekly history. A new phone picks the team up mid-week. Conflicts resolve last-writer-wins per commitment. Never leaves the device: circles — their keys and chats stay here — plus meeting logs and invisible work. Nothing is sent to any employer or outside system.")
+                }
+
+                Section {
                     HStack {
                         Text("Team Name")
                         Spacer()
@@ -160,6 +186,13 @@ struct TeamView: View {
             } message: {
                 Text("New members add their own weekly hours.")
             }
+        }
+    }
+
+    private var syncIconColor: Color {
+        switch sync.status {
+        case .unavailable, .failed: return .secondary
+        default: return .indigo
         }
     }
 

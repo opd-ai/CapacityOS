@@ -54,7 +54,7 @@ struct MainTabView: View {
                 .tabItem {
                     Label("Circles", systemImage: "key")
                 }
-            TeamView(store: store)
+            TeamView(store: store, sync: store.sync)
                 .tag("team")
                 .tabItem {
                     Label("Team", systemImage: "person.2")

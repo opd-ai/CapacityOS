@@ -23,6 +23,13 @@ final class CapacityStore: ObservableObject {
     /// True when iOS denied notification permission — reminders are on but can't arrive.
     @Published var notificationsDenied: Bool = false
 
+    /// The team space's iCloud sync engine. Circles never ride it.
+    let sync: TeamSpaceSync
+
+    /// When the team space last changed locally — the document timestamp
+    /// iCloud sync uses for last-writer-wins conflict resolution.
+    private(set) var lastContentChange: Date = .distantPast
+
     private struct SavedState: Codable {
         var teamName: String
         var members: [TeamMember]
@@ -37,8 +44,9 @@ final class CapacityStore: ObservableObject {
         var customMetrics: [FakeMetric]?
         var templates: [CommitmentTemplate]?
         var circles: [CircleSpace]?
+        var lastContentChange: Date?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate], circles: [CircleSpace]) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate], circles: [CircleSpace], lastContentChange: Date? = nil) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
@@ -52,6 +60,7 @@ final class CapacityStore: ObservableObject {
             self.customMetrics = customMetrics
             self.templates = templates
             self.circles = circles
+            self.lastContentChange = lastContentChange
         }
 
         init(from decoder: Decoder) throws {
@@ -69,6 +78,7 @@ final class CapacityStore: ObservableObject {
             customMetrics = try c.decodeIfPresent([FakeMetric].self, forKey: .customMetrics) ?? []
             templates = try c.decodeIfPresent([CommitmentTemplate].self, forKey: .templates) ?? []
             circles = try c.decodeIfPresent([CircleSpace].self, forKey: .circles) ?? []
+            lastContentChange = try c.decodeIfPresent(Date.self, forKey: .lastContentChange)
         }
     }
 
@@ -90,11 +100,20 @@ final class CapacityStore: ObservableObject {
             templates = saved.templates ?? []
             circles = saved.circles ?? []
             isSetUp = saved.isSetUp
+            lastContentChange = saved.lastContentChange ?? .distantPast
         }
+        // The team space rides the user's own iCloud — a new phone picks the
+        // team up mid-week.
+        let syncEngine = TeamSpaceSync()
+        self.sync = syncEngine
+        syncEngine.configure(store: self)
         refreshWeekSnapshot()
         // Keep pending local reminders in line with the entries at launch.
         DropCreepReminderScheduler.shared.refresh(notDoingEntries)
         DeadlineReminderScheduler.shared.refresh(activeCommitments)
+        // Pick the team up from iCloud on launch (a fresh phone without a
+        // local space restores the team's week straight from the private DB).
+        Task { await sync.syncNow() }
     }
 
     // MARK: - Derived capacity figures
@@ -440,6 +459,7 @@ final class CapacityStore: ObservableObject {
         toAdd.project = toAdd.project.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !toAdd.title.isEmpty, toAdd.estimatedHours > 0 else { return }
         if toAdd.project.isEmpty { toAdd.project = "Unassigned" }
+        toAdd.updatedAt = Date()
         commitments.append(toAdd)
         // One In, One Out: the new commitment replaces one the team already let go this week.
         checkOneInOneOut()
@@ -465,9 +485,8 @@ final class CapacityStore: ObservableObject {
         } else {
             commitments[index].deadlineReminder = nil
             DeadlineReminderScheduler.shared.cancel(commitmentID: commitmentID)
-            save()
-            return
         }
+        commitments[index].updatedAt = Date()
         save()
         DeadlineReminderScheduler.shared.refresh(activeCommitments)
     }
@@ -491,6 +510,7 @@ final class CapacityStore: ObservableObject {
         } else {
             commitments[index].deadlineFlags = commitments[index].deadlineFlags == 0 ? 1 : 0
         }
+        commitments[index].updatedAt = Date()
         save()
     }
 
@@ -511,6 +531,7 @@ final class CapacityStore: ObservableObject {
             targetWeekStart: type == .deferred ? targetWeekStart : nil,
             newHours: type == .reduced ? newHours : nil
         )
+        commitments[index].updatedAt = Date()
         switch type {
         case .reduced:
             award(.scopeCreepContained)
@@ -536,6 +557,7 @@ final class CapacityStore: ObservableObject {
         resolve(commitmentID, type: .deferred, targetWeekStart: nextWeekStart)
         guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
         commitments[index].resolution?.note = "Deferred. The week was already spoken for."
+        commitments[index].updatedAt = Date()
         save()
     }
 
@@ -632,6 +654,7 @@ final class CapacityStore: ObservableObject {
         commitments[index].outcome = newOutcome
         commitments[index].resolution?.newOutcome = newOutcome
         commitments[index].resolution?.originalOutcome = originalOutcome
+        commitments[index].updatedAt = Date()
         save()
     }
 
@@ -802,6 +825,7 @@ final class CapacityStore: ObservableObject {
     }
 
     private func save() {
+        lastContentChange = Date()
         let state = SavedState(
             teamName: teamName,
             members: members,
@@ -815,12 +839,53 @@ final class CapacityStore: ObservableObject {
             agreements: agreements,
             customMetrics: customMetrics,
             templates: templates,
-            circles: circles
+            circles: circles,
+            lastContentChange: lastContentChange
         )
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)
         }
         writeWidgetSnapshot()
+        // The board changed: iCloud sync picks it up shortly.
+        sync.storeDidChange()
+    }
+
+    // MARK: - iCloud sync (the team's space rides the user's own private DB)
+
+    /// The team-space document to push: board, resolutions, not-doing list,
+    /// agreements, templates, members, and weekly history. No circles.
+    func syncDocument() -> TeamSpaceSync.SyncDocument {
+        TeamSpaceSync.SyncDocument(
+            teamName: teamName,
+            members: members,
+            commitments: commitments,
+            isSetUp: isSetUp,
+            achievements: achievements,
+            weekRecords: weekRecords,
+            notDoingEntries: notDoingEntries,
+            agreements: agreements,
+            customMetrics: customMetrics,
+            templates: templates,
+            lastModified: lastContentChange
+        )
+    }
+
+    /// Applies a merged team-space document. Circles and everything
+    /// device-local (keys, chats, meeting logs, invisible work) stay untouched.
+    func applySyncDocument(_ doc: TeamSpaceSync.SyncDocument) {
+        teamName = doc.teamName
+        members = doc.members
+        commitments = doc.commitments
+        achievements = doc.achievements
+        weekRecords = doc.weekRecords
+        notDoingEntries = doc.notDoingEntries
+        agreements = doc.agreements
+        customMetrics = doc.customMetrics
+        templates = doc.templates
+        isSetUp = doc.isSetUp
+        // Re-arm deadline reminders for the (possibly new) commitments.
+        DeadlineReminderScheduler.shared.refresh(activeCommitments)
+        save()
     }
 
     // MARK: - Home-screen widget (drawn only from data already on the device)

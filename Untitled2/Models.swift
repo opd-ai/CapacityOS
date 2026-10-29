@@ -58,6 +58,9 @@ struct Commitment: Identifiable, Codable, Hashable {
     var dueDate: Date
     var outcome: String
     var createdAt: Date = Date()
+    /// When this commitment last changed locally — feeds last-writer-wins
+    /// conflict resolution during iCloud sync.
+    var updatedAt: Date = Date()
     var estimateFlags: Int = 0
     var deadlineFlags: Int = 0
     var resolution: Resolution?
@@ -66,7 +69,7 @@ struct Commitment: Identifiable, Codable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, title, project, ownerID, estimatedHours, dueDate, outcome
-        case createdAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
+        case createdAt, updatedAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
     }
 
     init(
@@ -78,6 +81,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         dueDate: Date,
         outcome: String,
         createdAt: Date = Date(),
+        updatedAt: Date? = nil,
         estimateFlags: Int = 0,
         deadlineFlags: Int = 0,
         resolution: Resolution? = nil,
@@ -91,6 +95,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         self.dueDate = dueDate
         self.outcome = outcome
         self.createdAt = createdAt
+        self.updatedAt = updatedAt ?? createdAt
         self.estimateFlags = estimateFlags
         self.deadlineFlags = deadlineFlags
         self.resolution = resolution
@@ -107,6 +112,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         dueDate = try c.decode(Date.self, forKey: .dueDate)
         outcome = try c.decode(String.self, forKey: .outcome)
         createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        updatedAt = try c.decodeIfPresent(Date.self, forKey: .updatedAt) ?? createdAt
         estimateFlags = try c.decodeIfPresent(Int.self, forKey: .estimateFlags) ?? 0
         deadlineFlags = try c.decodeIfPresent(Int.self, forKey: .deadlineFlags) ?? 0
         resolution = try c.decodeIfPresent(Resolution.self, forKey: .resolution)
