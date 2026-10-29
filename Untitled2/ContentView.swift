@@ -25,6 +25,7 @@ struct ContentView: View {
 
 struct MainTabView: View {
     @ObservedObject var store: CapacityStore
+    @ObservedObject private var router = PactReminderRouter.shared
     @State private var selection = "board"
 
     var body: some View {
@@ -49,7 +50,7 @@ struct MainTabView: View {
                 .tabItem {
                     Label("Agreements", systemImage: "handshake")
                 }
-            CirclesHomeView(store: store)
+            CirclesHomeView(store: store, pendingChatCircleID: $router.pendingCircleID)
                 .tag("circles")
                 .tabItem {
                     Label("Circles", systemImage: "key")
@@ -61,11 +62,22 @@ struct MainTabView: View {
                 }
         }
         .tint(.indigo)
-        // Tapping the home-screen widget opens the board.
+        // Tapping the home-screen widget opens the board. A tapped pact-day
+        // reminder lands in the Circles tab, then in that circle's chat.
         .onOpenURL { url in
-            if url.scheme == "capacityos" {
+            guard url.scheme == "capacityos" else { return }
+            if url.host == "circles", let circleID = UUID(uuidString: url.lastPathComponent) {
+                router.pendingCircleID = circleID
+            } else {
                 selection = "board"
             }
+        }
+        .onChange(of: router.pendingCircleID) { _, newValue in
+            if newValue != nil { selection = "circles" }
+        }
+        .onAppear {
+            // A cold launch straight from a reminder knock.
+            if router.pendingCircleID != nil { selection = "circles" }
         }
     }
 }

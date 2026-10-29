@@ -195,6 +195,9 @@ private func qrCodeImage(for string: String) -> UIImage? {
 struct CirclesHomeView: View {
     @ObservedObject var store: CapacityStore
     @ObservedObject private var links = CircleConnectionEngine.shared
+    /// A pact-day reminder was tapped: this circle's chat opens right away.
+    @Binding var pendingChatCircleID: UUID?
+    @State private var deepLinkChat: CircleSpace?
     @State private var showCreate = false
     @State private var showScanner = false
 
@@ -229,15 +232,34 @@ struct CirclesHomeView: View {
             .fullScreenCover(isPresented: $showScanner) {
                 InviteScannerView(store: store)
             }
+            .sheet(item: $deepLinkChat) { circle in
+                CircleChatView(store: store, links: links, circle: circle)
+                    .presentationDetents([.large])
+            }
             .onAppear {
+                openPendingChat()
                 // Another member closed the circle: this device destroys its
                 // session state and forgets the circle. Nothing is stored.
                 guard links.onCircleClosed == nil else { return }
                 links.onCircleClosed = { [weak links] circleID in
                     links?.disconnect(circleID: circleID)
+                    PactReminderScheduler.shared.cancelAll(forCircleID: circleID)
                     store.removeCircle(circleID: circleID)
                 }
             }
+            .onChange(of: pendingChatCircleID) { _, _ in
+                openPendingChat()
+            }
+        }
+    }
+
+    /// Opens a tapped pact-day reminder's circle chat, if the circle is still
+    /// on this device. Either way, the pending tap is consumed.
+    private func openPendingChat() {
+        guard let circleID = pendingChatCircleID else { return }
+        pendingChatCircleID = nil
+        if let circle = store.circles.first(where: { $0.id == circleID }) {
+            deepLinkChat = circle
         }
     }
 
@@ -430,6 +452,7 @@ private struct CircleCard: View {
         .confirmationDialog("Leave this circle?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Leave circle", role: .destructive) {
                 links.disconnect(circleID: circle.id)
+                PactReminderScheduler.shared.cancelAll(forCircleID: circle.id)
                 store.removeCircle(circleID: circle.id)
             }
             Button("Cancel", role: .cancel) {}
@@ -439,6 +462,7 @@ private struct CircleCard: View {
         .confirmationDialog("Close this circle?", isPresented: $confirmClose, titleVisibility: .visible) {
             Button("Close circle", role: .destructive) {
                 links.announceClose(circleID: circle.id)
+                PactReminderScheduler.shared.cancelAll(forCircleID: circle.id)
                 store.removeCircle(circleID: circle.id)
             }
             Button("Cancel", role: .cancel) {}

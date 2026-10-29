@@ -235,6 +235,7 @@ struct CircleChatView: View {
                                     message: message,
                                     links: links,
                                     circleID: circleID,
+                                    circleName: circle.name,
                                     isLive: isLive
                                 ) {
                                     links.togglePactCheckin(messageID: message.id, circleID: circleID)
@@ -863,6 +864,7 @@ private struct PactControlsView: View {
     let message: CircleConnectionEngine.CircleLiveMessage
     @ObservedObject var links: CircleConnectionEngine
     let circleID: UUID
+    let circleName: String
     let isLive: Bool
     let onCheckin: () -> Void
 
@@ -949,6 +951,15 @@ private struct PactControlsView: View {
                     .foregroundStyle(.secondary)
             }
 
+            if let weekday {
+                PactReminderRow(
+                    circleID: circleID,
+                    circleName: circleName,
+                    pactText: message.text,
+                    weekday: weekday
+                )
+            }
+
             Text("Hands only — the pact counts check-ins, never names.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
@@ -972,6 +983,55 @@ private struct PactControlsView: View {
         if links.pactHeldInSpirit(messageID: message.id) {
             saidInSpirit = true
         }
+    }
+}
+
+// MARK: - Pact-day reminder toggle (one toggle, per pact, on this phone only)
+
+/// The polite morning-of knock: off by default, one toggle per pact. Local
+/// notifications only — nothing synced, nothing leaves the device. Silencing
+/// is the same toggle.
+private struct PactReminderRow: View {
+    @ObservedObject private var scheduler = PactReminderScheduler.shared
+    let circleID: UUID
+    let circleName: String
+    let pactText: String
+    let weekday: Int
+
+    private var binding: Binding<Bool> {
+        Binding(
+            get: { scheduler.isOn(circleID: circleID, weekday: weekday, pactText: pactText) },
+            set: { newValue in
+                Task { @MainActor in
+                    _ = await scheduler.setEnabled(
+                        newValue,
+                        circleID: circleID,
+                        circleName: circleName,
+                        pactText: pactText,
+                        weekday: weekday
+                    )
+                }
+            }
+        )
+    }
+
+    var body: some View {
+        Toggle(isOn: binding) {
+            VStack(alignment: .leading, spacing: 2) {
+                Label("Pact-day reminder", systemImage: "bell")
+                    .font(.caption.weight(.semibold))
+                Text("Mornings on \(name)s at 8:30, on this phone only. Tapping the knock opens this circle's chat.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .tint(.indigo)
+        .accessibilityLabel("Pact-day reminder")
+        .accessibilityHint("Mornings on \(name)s at 8:30, local only.")
+    }
+
+    private var name: String {
+        Calendar.current.weekdaySymbols[(weekday - 1) % 7]
     }
 }
 
