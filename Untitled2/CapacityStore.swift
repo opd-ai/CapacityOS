@@ -10,6 +10,7 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var teamName: String = ""
     @Published private(set) var members: [TeamMember] = []
     @Published private(set) var commitments: [Commitment] = []
+    @Published private(set) var weekRecords: [WeekRecord] = []
     @Published private(set) var isSetUp: Bool = false
 
     private struct SavedState: Codable {
@@ -17,6 +18,24 @@ final class CapacityStore: ObservableObject {
         var members: [TeamMember]
         var commitments: [Commitment]
         var isSetUp: Bool
+        var weekRecords: [WeekRecord]?
+
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, weekRecords: [WeekRecord]) {
+            self.teamName = teamName
+            self.members = members
+            self.commitments = commitments
+            self.isSetUp = isSetUp
+            self.weekRecords = weekRecords
+        }
+
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            teamName = try c.decode(String.self, forKey: .teamName)
+            members = try c.decode([TeamMember].self, forKey: .members)
+            commitments = try c.decode([Commitment].self, forKey: .commitments)
+            isSetUp = try c.decode(Bool.self, forKey: .isSetUp)
+            weekRecords = try c.decodeIfPresent([WeekRecord].self, forKey: .weekRecords) ?? []
+        }
     }
 
     private static let storageKey = "capacityos.team.v1"
@@ -27,8 +46,10 @@ final class CapacityStore: ObservableObject {
             teamName = saved.teamName
             members = saved.members
             commitments = saved.commitments
+            weekRecords = saved.weekRecords ?? []
             isSetUp = saved.isSetUp
         }
+        refreshWeekSnapshot()
     }
 
     // MARK: - Derived capacity figures
@@ -50,6 +71,48 @@ final class CapacityStore: ObservableObject {
 
     var projectNames: [String] {
         Array(Set(activeCommitments.map(\.project))).sorted()
+    }
+
+    // MARK: - Weekly history
+
+    /// Decisions the team recorded during the current week.
+    var decisionsThisWeek: [Commitment] {
+        let current = WeekClock.weekStart()
+        return resolvedCommitments.filter { commitment in
+            guard let decidedAt = commitment.resolution?.decidedAt else { return false }
+            return WeekClock.weekStart(from: decidedAt) == current
+        }
+    }
+
+    /// Total hours reclaimed by this week's decisions.
+    var debtReducedThisWeek: Double {
+        decisionsThisWeek.reduce(0) { $0 + $1.hoursReclaimed }
+    }
+
+    /// Debt recorded when the previous week began, if there was one.
+    var lastWeekDebt: Double? {
+        guard weekRecords.count >= 2 else { return nil }
+        return weekRecords[weekRecords.count - 2].debtAtStart
+    }
+
+    /// True when the plan is over capacity and the debt has not moved since last week.
+    var debtUnchangedFromLastWeek: Bool {
+        guard isOverCapacity, let lastWeek = lastWeekDebt else { return false }
+        return abs(lastWeek - commitmentDebt) < 0.05
+    }
+
+    /// Records the current week's opening debt, one snapshot per week.
+    func refreshWeekSnapshot() {
+        let current = WeekClock.weekStart()
+        if let last = weekRecords.last,
+           WeekClock.weekStart(from: last.weekStart) == current {
+            return
+        }
+        weekRecords.append(WeekRecord(weekStart: current, debtAtStart: commitmentDebt))
+        if weekRecords.count > 26 {
+            weekRecords.removeFirst(weekRecords.count - 26)
+        }
+        save()
     }
 
     func member(for id: UUID?) -> TeamMember? {
@@ -145,7 +208,8 @@ final class CapacityStore: ObservableObject {
             teamName: teamName,
             members: members,
             commitments: commitments,
-            isSetUp: isSetUp
+            isSetUp: isSetUp,
+            weekRecords: weekRecords
         )
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)

@@ -28,6 +28,13 @@ struct BoardView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        WeeklyRecapView(store: store)
+                    } label: {
+                        Image(systemName: "chart.bar.doc.horizontal")
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showAddCommitment = true
                     } label: {

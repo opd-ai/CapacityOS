@@ -119,6 +119,12 @@ struct Commitment: Identifiable, Codable, Hashable {
     }
 }
 
+/// One snapshot per week, recorded the first time the board is opened that week.
+struct WeekRecord: Codable, Hashable {
+    var weekStart: Date
+    var debtAtStart: Double
+}
+
 extension Color {
     static let overload = Color(red: 0.86, green: 0.33, blue: 0.27)
 }
