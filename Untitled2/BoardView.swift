@@ -584,6 +584,18 @@ struct CommitmentRow: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                if commitment.isSinglePointOfKnowledge {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("SINGLE POINT OF KNOWLEDGE")
+                            .font(.caption2.weight(.bold))
+                            .kerning(0.6)
+                            .foregroundStyle(Color.overload)
+                        Text(singlePointLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
             Spacer()
@@ -604,6 +616,11 @@ struct CommitmentRow: View {
     private var openClarificationLine: String {
         let open = commitment.openClarifications.count
         return open == 1 ? "One question open. The work waits." : "\(open) questions open. The work waits."
+    }
+
+    private var singlePointLine: String {
+        let name = store.member(for: commitment.soleKnowledgeTag?.capableMemberIDs.first)?.name ?? "one"
+        return "The \(commitment.title.lowercased()) lives in \(name)'s head. That head has PTO in May."
     }
 
     private func formatHours(_ value: Double) -> String {

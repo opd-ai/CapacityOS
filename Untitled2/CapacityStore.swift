@@ -1000,6 +1000,7 @@ final class CapacityStore: ObservableObject {
             customMetrics: customMetrics,
             templates: templates,
             circles: circles,
+            knowledgeSharedCount: knowledgeSharedCount,
             lastContentChange: lastContentChange
         )
         if let data = try? JSONEncoder().encode(state) {

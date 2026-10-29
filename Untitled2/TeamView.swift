@@ -80,6 +80,18 @@ struct TeamView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        KnowledgeMapView(store: store)
+                    } label: {
+                        Label("Knowledge Map", systemImage: "person.2")
+                    }
+                } header: {
+                    Text("Knowledge Map")
+                } footer: {
+                    Text("Work that lives in one head, mapped: tag what only one member can execute, read the handover note it keeps asking for, and clear a tag by adding a second capable name.")
+                }
+
+                Section {
                     ForEach(AchievementType.allCases) { type in
                         AchievementRow(
                             type: type,
