@@ -22,7 +22,7 @@ struct TeamSetupView: View {
                 } header: {
                     Text("Team Name")
                 } footer: {
-                    Text("The board belongs to the people on it — the only stakeholders here are the people. Nothing is ever shared outside this team.")
+                    Text("The board belongs to the people on it. There are no other stakeholders. Nothing is ever shared outside this team.")
                 }
 
                 Section {

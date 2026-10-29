@@ -144,7 +144,7 @@ struct TeamView: View {
                     }
 
                     if store.templates.isEmpty {
-                        Text("No templates yet. On the Add Commitment sheet, fill in recurring work once and use the ••• menu to save it as a template.")
+                        Text("No templates yet. Fill in recurring work once on the Add sheet, save it from the ••• menu, and never type it again. The work may recur; the typing doesn't have to.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.vertical, 2)

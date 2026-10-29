@@ -217,7 +217,7 @@ struct FakeMetricsEditorView: View {
                         Label("Reset to Defaults", systemImage: "arrow.counterclockwise")
                     }
                 } footer: {
-                    Text("Removing everything brings back the built-in metrics.")
+                    Text("A reset brings back the built-in metrics. Nothing real is lost — these never measured anything in the first place.")
                 }
             } else {
                 Section {
