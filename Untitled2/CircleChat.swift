@@ -6,10 +6,11 @@
 import SwiftUI
 
 /// The circle's live room: short messages, a one-question poll with
-/// tap-to-vote, and team decision cards confirmed together. Everything here
-/// is live-only — messages are delivered to connected members and kept in
-/// memory until the circle is done. There is no file sharing, no archive,
-/// and nothing stored server-side.
+/// tap-to-vote, solidarity pledges, an anonymous one-question census, and
+/// team decision cards confirmed together. Everything here is live-only —
+/// messages are delivered to connected members and kept in memory until the
+/// circle is done. There is no file sharing, no archive, and nothing stored
+/// server-side.
 struct CircleChatView: View {
     @ObservedObject var store: CapacityStore
     @ObservedObject var links: CircleConnectionEngine
@@ -20,6 +21,7 @@ struct CircleChatView: View {
     @State private var showPollComposer = false
     @State private var showDecisionComposer = false
     @State private var showPledgeComposer = false
+    @State private var showCensusComposer = false
     @State private var pendingAttach: CircleConnectionEngine.CircleLiveMessage?
 
     private var circleID: UUID { circle.id }
@@ -65,6 +67,12 @@ struct CircleChatView: View {
         .sheet(isPresented: $showPledgeComposer) {
             PledgeComposer { text in
                 links.sendPledge(text, circleID: circleID, senderName: circle.displayName)
+            }
+            .presentationDetents([.medium])
+        }
+        .sheet(isPresented: $showCensusComposer) {
+            CensusComposer { question in
+                links.sendCensus(question: question, circleID: circleID, senderName: circle.displayName)
             }
             .presentationDetents([.medium])
         }
@@ -177,6 +185,14 @@ struct CircleChatView: View {
                                 decisionControls(message)
                             case .pledge:
                                 pledgeControls(message)
+                            case .census:
+                                CensusOptionsView(
+                                    message: message,
+                                    myAnswer: links.selfPeerID(for: circleID).flatMap { message.votes[$0] },
+                                    online: links.onlineCount(circleID: circleID)
+                                ) { choice in
+                                    links.vote(messageID: message.id, choice: choice, circleID: circleID)
+                                }
                             case .text:
                                 EmptyView()
                             }
@@ -300,6 +316,11 @@ struct CircleChatView: View {
                     Label("Propose a solidarity pledge", systemImage: "hand.raised")
                 }
                 Button {
+                    showCensusComposer = true
+                } label: {
+                    Label("Run a solidarity census", systemImage: "checkmark.square")
+                }
+                Button {
                     showPollComposer = true
                 } label: {
                     Label("Raise a poll", systemImage: "chart.bar")
@@ -395,6 +416,7 @@ private struct MessageBubble<Controls: View>: View {
         case .poll: return "Poll"
         case .decision: return "Team decision"
         case .pledge: return "Solidarity pledge"
+        case .census: return "Solidarity census"
         case .text: return ""
         }
     }
@@ -404,12 +426,13 @@ private struct MessageBubble<Controls: View>: View {
         case .poll: return "chart.bar"
         case .decision: return "checkmark.seal"
         case .pledge: return "hand.raised.fill"
+        case .census: return "checkmark.square"
         case .text: return ""
         }
     }
 
     private var bubbleBackground: Color {
-        if message.kind == .decision || message.kind == .pledge { return Color.indigo.opacity(0.08) }
+        if message.kind == .decision || message.kind == .pledge || message.kind == .census { return Color.indigo.opacity(0.08) }
         if message.kind == .poll { return Color(.tertiarySystemGroupedBackground) }
         return mine ? Color.indigo.opacity(0.12) : Color(.tertiarySystemGroupedBackground)
     }
@@ -657,6 +680,116 @@ private struct PledgeAttachSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Solidarity census card (aggregate counts only, never who answered)
+
+private struct CensusOptionsView: View {
+    let message: CircleConnectionEngine.CircleLiveMessage
+    let myAnswer: String?
+    let online: Int
+    let onAnswer: (String) -> Void
+
+    private var respondents: Int { message.votes.count }
+
+    var body: some View {
+        VStack(spacing: 6) {
+            ForEach(message.options, id: \.self) { option in
+                Button {
+                    onAnswer(option)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: myAnswer == option ? "largecircle.fill.circle" : "circle")
+                            .font(.footnote)
+                            .foregroundStyle(myAnswer == option ? Color.indigo : Color.secondary)
+                        Text(option)
+                            .font(.footnote)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        Text("\(count(for: option))")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .background(myAnswer == option ? Color.indigo.opacity(0.1) : Color(.systemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Answer \(option)")
+            }
+
+            if respondents == 0 {
+                Text("The census is open. Answering is anonymous. Skipping is also an answer.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "checkmark.square")
+                        .font(.caption2.weight(.semibold))
+                    Text("\(respondents) of \(online). The math is the message.")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(.indigo)
+            }
+
+            Text("Counts only — nobody sees who answered what.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+    }
+
+    private func count(for option: String) -> Int {
+        message.votes.values.filter { $0 == option }.count
+    }
+}
+
+// MARK: - Census composer
+
+private struct CensusComposer: View {
+    var onStart: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var question = ""
+
+    private let starters = [
+        "Did you work unpaid hours this week?",
+        "Did you take your full lunch break this week?",
+        "Did you log off on time every day this week?"
+    ]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("The question") {
+                    TextField("One question, answered Yes or No", text: $question)
+                }
+                Section("Starters") {
+                    ForEach(starters, id: \.self) { starter in
+                        Button(starter) { question = starter }
+                    }
+                }
+                Section {
+                    Text("Members answer with one tap. Only aggregate counts are ever shown — never who answered what. The census lives only while the circle does.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Run a census")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Run") {
+                        onStart(question)
+                        dismiss()
+                    }
+                    .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }

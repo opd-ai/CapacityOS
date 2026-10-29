@@ -754,7 +754,7 @@ final class CircleConnectionEngine: ObservableObject {
     /// nothing is written to disk, there is no archive, and when the session
     /// ends the room is empty again.
     struct CircleLiveMessage: Identifiable, Equatable {
-        enum Kind: String { case text, poll, decision, pledge }
+        enum Kind: String { case text, poll, decision, pledge, census }
         enum Delivery: Equatable {
             case delivered(Int)
             case undelivered
@@ -776,7 +776,7 @@ final class CircleConnectionEngine: ObservableObject {
     /// temporary labels the circle already knows, not directory data.
     private struct LivePayload: Codable {
         var id: UUID
-        var type: String // "text", "poll", "decision", "vote", "confirm", "pledge", "pledgeSign", "pledgeUnsign"
+        var type: String // "text", "poll", "decision", "vote", "confirm", "pledge", "pledgeSign", "pledgeUnsign", "census"
         var text: String?
         var options: [String]?
         var choice: String?
@@ -949,9 +949,13 @@ final class CircleConnectionEngine: ObservableObject {
     }
 
     /// Everyone who showed up: the peers discovered in the room, plus this device.
-    func pledgeOnlineCount(circleID: UUID) -> Int {
+    func onlineCount(circleID: UUID) -> Int {
         guard let session = sessions[circleID] else { return 0 }
         return session.links.count + 1
+    }
+
+    func pledgeOnlineCount(circleID: UUID) -> Int {
+        onlineCount(circleID: circleID)
     }
 
     /// A majority of the members who showed up have signed. That is what
@@ -963,6 +967,35 @@ final class CircleConnectionEngine: ObservableObject {
         let online = pledgeOnlineCount(circleID: circleID)
         guard online > 0 else { return false }
         return message.confirms.count * 2 > online
+    }
+
+    // MARK: - Solidarity census (live-only, aggregate only)
+
+    /// The two answers a census collects: one tap each, no free text.
+    enum CensusOptions {
+        static let all = ["Yes", "No"]
+    }
+
+    /// Starts a one-question census. Answers travel the same live connection
+    /// as votes; the card shows aggregate counts only — no individual
+    /// attribution of any kind, nothing persisted beyond the session.
+    func sendCensus(question: String, circleID: UUID, senderName: String) {
+        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let mine = CircleLiveMessage(
+            id: UUID(),
+            senderPeerID: selfPeerID(for: circleID) ?? "self",
+            senderName: senderName,
+            kind: .census,
+            text: trimmed,
+            options: CensusOptions.all,
+            sentAt: Date()
+        )
+        deliver(
+            LivePayload(id: mine.id, type: "census", text: trimmed, options: CensusOptions.all, senderName: senderName),
+            mine: mine,
+            circleID: circleID
+        )
     }
 
     private func receiveAppPayload(from peerID: String, data: Data, circleID: UUID) {
@@ -1007,6 +1040,19 @@ final class CircleConnectionEngine: ObservableObject {
         case "pledgeUnsign":
             guard let id = payload.messageID else { return }
             update(id, circleID: circleID) { $0.confirms.remove(peerID) }
+        case "census":
+            append(
+                CircleLiveMessage(
+                    id: payload.id,
+                    senderPeerID: peerID,
+                    senderName: payload.senderName ?? "Someone",
+                    kind: .census,
+                    text: payload.text ?? "",
+                    options: payload.options ?? CensusOptions.all,
+                    sentAt: Date()
+                ),
+                to: circleID
+            )
         case "closed":
             // A member closed the circle. Session state dies here too.
             handleCircleClosed(circleID)
