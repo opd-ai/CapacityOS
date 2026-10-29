@@ -692,6 +692,25 @@ final class CapacityStore: ObservableObject {
         save()
     }
 
+    // MARK: - Circle connection settings (the circle configures its own signaling)
+
+    /// Sets the circle's signaling endpoint — a WebSocket URL that brokers
+    /// connection setup only. The app ships with none, and none is hosted
+    /// for you. A nil/empty URL clears the setting.
+    func setSignalingEndpoint(_ urlString: String?, for circleID: UUID) {
+        guard let index = circles.firstIndex(where: { $0.id == circleID }) else { return }
+        let trimmed = urlString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        circles[index].signalingURL = trimmed.isEmpty ? nil : trimmed
+        save()
+    }
+
+    /// Enables or disables the optional encrypted relay fallback for one circle.
+    func setRelayFallback(enabled: Bool, for circleID: UUID) {
+        guard let index = circles.firstIndex(where: { $0.id == circleID }) else { return }
+        circles[index].relayEnabled = enabled
+        save()
+    }
+
     // MARK: - Team achievements (earned by the team, never by individuals)
 
     func earnedAchievement(for type: AchievementType) -> EarnedAchievement? {

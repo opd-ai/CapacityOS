@@ -30,7 +30,7 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		187AF0F92E828D1000505E98 /* Exceptions for "Untitled2" folder in "Untitled2" target */ = {
+		187AF0F92E828D1000505E98 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
@@ -43,7 +43,7 @@
 		184F590E2E6ACF1E00FBE038 /* Untitled2 */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				187AF0F92E828D1000505E98 /* Exceptions for "Untitled2" folder in "Untitled2" target */,
+				187AF0F92E828D1000505E98 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
 			);
 			path = Untitled2;
 			sourceTree = "<group>";
@@ -125,6 +125,7 @@
 			);
 			name = Untitled2;
 			packageProductDependencies = (
+				BBCEB2778E5BC79C113EDA0C /* WebRTC */,
 			);
 			productName = Untitled2;
 			productReference = 184F590C2E6ACF1E00FBE038 /* Untitled2.app */;
@@ -208,6 +209,9 @@
 			);
 			mainGroup = 184F59032E6ACF1E00FBE038;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				4565FC5A21FC8BA8BE651FBD /* XCRemoteSwiftPackageReference "WebRTC" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 184F590D2E6ACF1E00FBE038 /* Products */;
 			projectDirPath = "";
@@ -583,6 +587,25 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		4565FC5A21FC8BA8BE651FBD /* XCRemoteSwiftPackageReference "WebRTC" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/stasel/WebRTC.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 137.0.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		BBCEB2778E5BC79C113EDA0C /* WebRTC */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 4565FC5A21FC8BA8BE651FBD /* XCRemoteSwiftPackageReference "WebRTC" */;
+			productName = WebRTC;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 184F59042E6ACF1E00FBE038 /* Project object */;
 }

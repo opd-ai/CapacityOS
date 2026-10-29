@@ -63,19 +63,26 @@ struct CircleSpace: Identifiable, Codable, Hashable {
     /// Everyone inside the circle. New joiners stay pending until an
     /// existing member approves them.
     var members: [CircleMember]
+    /// The circle's own signaling endpoint — a WebSocket URL that brokers
+    /// connection setup only. The app ships with none; nobody hosts one for you.
+    var signalingURL: String?
+    /// Optional encrypted relay fallback when a network blocks direct
+    /// connections. Off by default, enabled per circle.
+    var relayEnabled: Bool
 
     init(name: String, displayName: String) {
         self.name = name
         self.displayName = displayName
         self.keyPair = CircleKeyPair()
         self.members = [CircleMember(displayName: displayName, status: .approved)]
+        self.relayEnabled = false
     }
 
     var approvedMembers: [CircleMember] { members.filter { $0.status == .approved } }
     var pendingMembers: [CircleMember] { members.filter { $0.status == .pending } }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, displayName, createdAt, memberCount, keyPair, activeInvite, members
+        case id, name, displayName, createdAt, memberCount, keyPair, activeInvite, members, signalingURL, relayEnabled
     }
 
     init(from decoder: Decoder) throws {
@@ -90,6 +97,8 @@ struct CircleSpace: Identifiable, Codable, Hashable {
         // Circles created before members were tracked carry just their founder.
         members = try c.decodeIfPresent([CircleMember].self, forKey: .members)
             ?? [CircleMember(displayName: displayName, status: .approved)]
+        signalingURL = try c.decodeIfPresent(String.self, forKey: .signalingURL)
+        relayEnabled = try c.decodeIfPresent(Bool.self, forKey: .relayEnabled) ?? false
     }
 }
 
@@ -185,6 +194,7 @@ private func qrCodeImage(for string: String) -> UIImage? {
 
 struct CirclesHomeView: View {
     @ObservedObject var store: CapacityStore
+    @StateObject private var links = CircleConnectionEngine()
     @State private var showCreate = false
     @State private var showScanner = false
 
@@ -199,9 +209,10 @@ struct CirclesHomeView: View {
                     } else {
                         VStack(spacing: 12) {
                             ForEach(store.circles) { circle in
-                                CircleCard(circle: circle, store: store)
+                                CircleCard(circle: circle, store: store, links: links)
                             }
-                        }                    }
+                        }
+                    }
 
                     createButton
                     scanButton
@@ -294,7 +305,9 @@ struct CirclesHomeView: View {
 private struct CircleCard: View {
     let circle: CircleSpace
     @ObservedObject var store: CapacityStore
+    @ObservedObject var links: CircleConnectionEngine
     @State private var showInvite = false
+    @State private var showConnection = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -330,6 +343,8 @@ private struct CircleCard: View {
             }
             .buttonStyle(.plain)
 
+            connectionRow
+
             memberList
 
             VStack(alignment: .leading, spacing: 4) {
@@ -356,6 +371,52 @@ private struct CircleCard: View {
         .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
         .sheet(isPresented: $showInvite) {
             CircleInviteView(store: store, circleID: circle.id)
+        }
+        .sheet(isPresented: $showConnection) {
+            CircleConnectionView(store: store, links: links, circleID: circle.id)
+        }
+    }
+
+    /// The live link state, shown as a tappable row: 'Direct' vs 'Relayed —
+    /// encrypted, but not direct' vs not connected.
+    private var connectionRow: some View {
+        Button {
+            showConnection = true
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: connectionIcon)
+                    .font(.caption)
+                    .foregroundStyle(connectionColor)
+                Text(links.state(for: circle.id).label)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(connectionColor)
+                Spacer()
+                Image(systemName: "antenna.radiowaves.left.and.right")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(connectionColor.opacity(0.1))
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var connectionIcon: String {
+        switch links.state(for: circle.id) {
+        case .direct: return "link"
+        case .relayed: return "lock.shield"
+        case .connecting: return "ellipsis"
+        case .offline: return "circle.slash"
+        }
+    }
+
+    private var connectionColor: Color {
+        switch links.state(for: circle.id) {
+        case .direct: return .indigo
+        case .relayed: return .orange
+        default: return .secondary
         }
     }
 
@@ -975,5 +1036,232 @@ private struct JoinCircleView: View {
             token: payload.token,
             displayName: displayName
         )
+    }
+}
+// MARK: - Circle connection (WebRTC peers, own signaling endpoint, relay fallback)
+
+/// Per-circle connection screen: the live link state, the circle's own
+/// signaling endpoint setting, the optional encrypted relay fallback, and a
+/// ping test that proves the link end to end.
+private struct CircleConnectionView: View {
+    @ObservedObject var store: CapacityStore
+    @ObservedObject var links: CircleConnectionEngine
+    let circleID: UUID
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var endpointText = ""
+    @State private var relayOn = false
+
+    private var circle: CircleSpace? {
+        store.circles.first { $0.id == circleID }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    if let circle {
+                        statusCard(circle)
+                        pingCard(circle)
+                        endpointCard(circle)
+                        relayCard(circle)
+                    }
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 24)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Circle connection")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done") { dismiss() }
+                }
+            }
+            .onAppear(perform: loadSettings)
+        }
+    }
+
+    private func loadSettings() {
+        guard let circle else { return }
+        if endpointText.isEmpty { endpointText = circle.signalingURL ?? "" }
+        relayOn = circle.relayEnabled
+    }
+
+    // MARK: Sections
+
+    private func statusCard(_ circle: CircleSpace) -> some View {
+        let state = links.state(for: circle.id)
+        return VStack(alignment: .leading, spacing: 8) {
+            Label(state.label, systemImage: state == .direct ? "link" : (state == .relayed ? "lock.shield" : "circle.slash"))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(state == .direct ? .indigo : (state == .relayed ? .orange : .secondary))
+
+            Text(stateExplanation(state))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if state != .offline, links.connectedPeerCount(for: circle.id) > 0 {
+                Text("\(links.connectedPeerCount(for: circle.id)) circle member\(links.connectedPeerCount(for: circle.id) == 1 ? "" : "s") connected from their phone.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
+            if state == .offline || state == .connecting {
+                Button {
+                    start(circle)
+                } label: {
+                    Text(state == .connecting ? "Reconnect" : "Connect")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(circle.signalingURL == nil ? Color.secondary.opacity(0.3) : Color.indigo)
+                        .foregroundStyle(.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+                .disabled(circle.signalingURL == nil)
+            } else {
+                Button {
+                    links.disconnect(circleID: circle.id)
+                } label: {
+                    Text("Disconnect")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(Color.secondary.opacity(0.15))
+                        .foregroundStyle(.primary)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    private func stateExplanation(_ state: CircleLinkState) -> String {
+        switch state {
+        case .direct:
+            return "Messages pass phone-to-phone. The signaling endpoint brokered the introduction and heard nothing since."
+        case .relayed:
+            return "The network blocked a direct path. Messages pass through the relay sealed — the relay only ever sees ciphertext between random peer ids."
+        case .connecting:
+            return "The signaling endpoint is introducing this device to the circle. If it can't get through and the relay is on, the fallback takes over."
+        case .offline:
+            return "Nobody from the circle is online. Connecting needs the circle's signaling endpoint configured below."
+        }
+    }
+
+    private func pingCard(_ circle: CircleSpace) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Check the link", systemImage: "dot.radiowaves.left.and.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.indigo)
+
+            if let summary = links.summaries[circle.id] {
+                Text(summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Ping every connected member and see who answers — and whether the answer went direct or through the relay.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Button {
+                links.sendPing(circleID: circle.id)
+            } label: {
+                Text("Send a ping")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 9)
+                    .background(Color.indigo.opacity(0.12))
+                    .foregroundStyle(.indigo)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .disabled(links.state(for: circle.id) == .offline)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    private func endpointCard(_ circle: CircleSpace) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("Signaling endpoint", systemImage: "antenna.radiowaves.left.and.right")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.indigo)
+
+            TextField("wss://…", text: $endpointText)
+                .font(.caption.monospaced())
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .padding(10)
+                .background(Color(.tertiarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .onSubmit { saveEndpoint(circle) }
+
+            Button("Save endpoint") { saveEndpoint(circle) }
+                .font(.caption.weight(.semibold))
+
+            Text("The app ships with none — nobody hosts one for you. It brokers connection setup only: random room and peer ids, SDP, and ephemeral keys. It never sees messages, names, or who is in the circle.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    private func relayCard(_ circle: CircleSpace) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle(isOn: Binding(
+                get: { relayOn },
+                set: { newValue in
+                    relayOn = newValue
+                    links.disconnect(circleID: circle.id)
+                    store.setRelayFallback(enabled: newValue, for: circle.id)
+                }
+            )) {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Encrypted relay fallback")
+                        .font(.subheadline.weight(.semibold))
+                    Text("Off by default. Enabled per circle.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .tint(.indigo)
+
+            Text("When a network blocks direct connections and this is on, messages pass through the signaling relay sealed end-to-end — a key only the two devices can derive encrypts everything, and the relay state shows up as “Relayed — encrypted, but not direct.”")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    // MARK: Actions
+
+    private func saveEndpoint(_ circle: CircleSpace) {
+        links.disconnect(circleID: circle.id)
+        store.setSignalingEndpoint(endpointText, for: circle.id)
+        if let fresh = store.circles.first(where: { $0.id == circle.id }),
+           fresh.signalingURL != nil {
+            start(fresh)
+        }
+    }
+
+    private func start(_ circle: CircleSpace) {
+        links.connect(circle: circle)
     }
 }
