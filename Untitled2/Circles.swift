@@ -229,6 +229,15 @@ struct CirclesHomeView: View {
             .fullScreenCover(isPresented: $showScanner) {
                 InviteScannerView(store: store)
             }
+            .onAppear {
+                // Another member closed the circle: this device destroys its
+                // session state and forgets the circle. Nothing is stored.
+                guard links.onCircleClosed == nil else { return }
+                links.onCircleClosed = { [weak links] circleID in
+                    links?.disconnect(circleID: circleID)
+                    store.removeCircle(circleID: circleID)
+                }
+            }
         }
     }
 
@@ -309,6 +318,9 @@ private struct CircleCard: View {
     @State private var showInvite = false
     @State private var showConnection = false
     @State private var showChat = false
+    @State private var memberToRemove: CircleMember?
+    @State private var confirmLeave = false
+    @State private var confirmClose = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -363,6 +375,8 @@ private struct CircleCard: View {
 
             memberList
 
+            membershipControls
+
             VStack(alignment: .leading, spacing: 4) {
                 Text("You appear as “\(circle.displayName)”")
                     .font(.caption)
@@ -394,6 +408,42 @@ private struct CircleCard: View {
         .sheet(isPresented: $showChat) {
             CircleChatView(store: store, links: links, circle: circle)
                 .presentationDetents([.large])
+        }
+        .confirmationDialog(
+            "Remove \(memberToRemove?.displayName ?? "")?",
+            isPresented: Binding(
+                get: { memberToRemove != nil },
+                set: { if !$0 { memberToRemove = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Remove", role: .destructive) {
+                if let member = memberToRemove {
+                    store.removeCircleMember(circleID: circle.id, memberID: member.id)
+                }
+                memberToRemove = nil
+            }
+            Button("Cancel", role: .cancel) { memberToRemove = nil }
+        } message: {
+            Text("They will no longer receive anything from this circle.")
+        }
+        .confirmationDialog("Leave this circle?", isPresented: $confirmLeave, titleVisibility: .visible) {
+            Button("Leave circle", role: .destructive) {
+                links.disconnect(circleID: circle.id)
+                store.removeCircle(circleID: circle.id)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You will no longer receive anything from this circle.")
+        }
+        .confirmationDialog("Close this circle?", isPresented: $confirmClose, titleVisibility: .visible) {
+            Button("Close circle", role: .destructive) {
+                links.announceClose(circleID: circle.id)
+                store.removeCircle(circleID: circle.id)
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This ends the circle for everyone in it. Every device destroys the session — there is no undo.")
         }
     }
 
@@ -465,6 +515,16 @@ private struct CircleCard: View {
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
 
+                    if member.displayName == circle.displayName {
+                        Text("You")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color.secondary.opacity(0.12))
+                            .clipShape(Capsule())
+                    }
+
                     Spacer()
 
                     if member.status == .pending {
@@ -481,6 +541,17 @@ private struct CircleCard: View {
                         }
                         .buttonStyle(.plain)
                     }
+
+                    if member.displayName != circle.displayName {
+                        Button {
+                            memberToRemove = member
+                        } label: {
+                            Image(systemName: "minus.circle")
+                                .font(.body)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
                 if member.status == .pending {
                     Text("Waiting for an existing member to approve them.")
@@ -493,6 +564,43 @@ private struct CircleCard: View {
             Text("Display names only. A circle has no directory and no roles.")
                 .font(.caption2)
                 .foregroundStyle(.tertiary)
+        }
+    }
+
+    /// Membership control. No administrator role exists — any member can
+    /// remove someone, leave at any time, or close the circle entirely.
+    private var membershipControls: some View {
+        VStack(spacing: 8) {
+            Button {
+                confirmLeave = true
+            } label: {
+                Label("Leave circle", systemImage: "rectangle.portrait.and.arrow.right")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color.secondary.opacity(0.12))
+                    .foregroundStyle(.primary)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                confirmClose = true
+            } label: {
+                Label("Close circle", systemImage: "xmark.circle")
+                    .font(.caption.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+                    .background(Color.red.opacity(0.1))
+                    .foregroundStyle(.red)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+
+            Text("No administrator exists. Any member can remove someone, leave at any time, or close the circle for everyone.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.leading)
         }
     }
 

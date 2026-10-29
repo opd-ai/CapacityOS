@@ -692,6 +692,23 @@ final class CapacityStore: ObservableObject {
         save()
     }
 
+    /// Removes a member from a circle. Any member can do this — no
+    /// administrator role exists. The member list updates live, display
+    /// names only.
+    func removeCircleMember(circleID: UUID, memberID: UUID) {
+        guard let index = circles.firstIndex(where: { $0.id == circleID }) else { return }
+        circles[index].members.removeAll { $0.id == memberID }
+        circles[index].memberCount = circles[index].approvedMembers.count
+        save()
+    }
+
+    /// The circle disappears from this device — used when a member leaves,
+    /// and when a circle is closed. Everything stays within the circle.
+    func removeCircle(circleID: UUID) {
+        circles.removeAll { $0.id == circleID }
+        save()
+    }
+
     // MARK: - Circle connection settings (the circle configures its own signaling)
 
     /// Sets the circle's signaling endpoint — a WebSocket URL that brokers

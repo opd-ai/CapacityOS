@@ -679,6 +679,10 @@ final class CircleConnectionEngine: ObservableObject {
 
     private var sessions: [UUID: CircleSession] = [:]
 
+    /// Fired when one of the circle's members closed it: the session state
+    /// on this device has been destroyed and the circle is gone.
+    var onCircleClosed: ((UUID) -> Void)?
+
     /// Starts (or restarts) the connection for a circle using its configured
     /// signaling endpoint. Returns false when the circle has no endpoint.
     @discardableResult
@@ -712,6 +716,19 @@ final class CircleConnectionEngine: ObservableObject {
     func sendPing(circleID: UUID) {
         sessions[circleID]?.sendPing()
         publishState(for: circleID)
+    }
+
+    /// Membership control: closing. Everyone connected is told the circle is
+    /// closed, then every device — this one included — destroys its session
+    /// state. Nothing is stored anywhere.
+    func announceClose(circleID: UUID) {
+        let payload = LivePayload(id: UUID(), type: "closed")
+        guard let data = try? JSONEncoder().encode(payload) else {
+            disconnect(circleID: circleID)
+            return
+        }
+        sessions[circleID]?.broadcast(data)
+        disconnect(circleID: circleID)
     }
 
     func state(for circleID: UUID) -> CircleLinkState {
@@ -909,8 +926,17 @@ final class CircleConnectionEngine: ObservableObject {
         case "confirm":
             guard let id = payload.messageID else { return }
             update(id, circleID: circleID) { $0.confirms.insert(peerID) }
+        case "closed":
+            // A member closed the circle. Session state dies here too.
+            handleCircleClosed(circleID)
         default:
             break
         }
+    }
+
+    private func handleCircleClosed(_ circleID: UUID) {
+        feeds[circleID] = nil
+        disconnect(circleID: circleID)
+        onCircleClosed?(circleID)
     }
 }
