@@ -94,6 +94,7 @@ final class CapacityStore: ObservableObject {
         refreshWeekSnapshot()
         // Keep pending local reminders in line with the entries at launch.
         DropCreepReminderScheduler.shared.refresh(notDoingEntries)
+        DeadlineReminderScheduler.shared.refresh(activeCommitments)
     }
 
     // MARK: - Derived capacity figures
@@ -449,7 +450,36 @@ final class CapacityStore: ObservableObject {
 
     func removeCommitment(_ commitment: Commitment) {
         commitments.removeAll { $0.id == commitment.id }
+        DeadlineReminderScheduler.shared.refresh(activeCommitments)
         save()
+    }
+
+    // MARK: - Deadline reminders (local nudges when a deadline sneaks up)
+
+    /// Sets a commitment's deadline reminders. Both toggles off turns the
+    /// reminder off entirely — silencing is one tap, local notifications only.
+    func setDeadlineReminder(commitmentID: UUID, nightBefore: Bool, morningOf: Bool) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
+        if nightBefore || morningOf {
+            commitments[index].deadlineReminder = DeadlineReminderSettings(nightBefore: nightBefore, morningOf: morningOf)
+        } else {
+            commitments[index].deadlineReminder = nil
+            DeadlineReminderScheduler.shared.cancel(commitmentID: commitmentID)
+            save()
+            return
+        }
+        save()
+        DeadlineReminderScheduler.shared.refresh(activeCommitments)
+    }
+
+    /// Turns the night-before reminder on with one tap from the board row,
+    /// asking iOS for notification permission the first time.
+    func enableDeadlineReminder(commitmentID: UUID) {
+        Task {
+            let granted = await DeadlineReminderScheduler.shared.requestAuthorization()
+            notificationsDenied = !granted
+            setDeadlineReminder(commitmentID: commitmentID, nightBefore: true, morningOf: false)
+        }
     }
 
     // MARK: - Flags & team decisions
@@ -493,6 +523,8 @@ final class CapacityStore: ObservableObject {
         }
         // If the decisions brought the plan inside stated capacity, that counts.
         checkWithinPaidHours()
+        // A commitment that left the board should not keep firing reminders.
+        DeadlineReminderScheduler.shared.refresh(activeCommitments)
         save()
     }
 

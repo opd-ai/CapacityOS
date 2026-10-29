@@ -150,6 +150,7 @@ struct BoardView: View {
                                     .buttonStyle(.plain)
 
                                     if commitment.resolution == nil {
+                                        CommitmentReminderBell(store: store, commitment: commitment)
                                         NotThisWeekButton(store: store, commitment: commitment)
                                     }
                                 }
@@ -430,6 +431,34 @@ struct EmptyBoardCard: View {
 }
 
 // MARK: - One-tap defer
+
+struct CommitmentReminderBell: View {
+    @ObservedObject var store: CapacityStore
+    let commitment: Commitment
+
+    private var reminder: DeadlineReminderSettings? {
+        commitment.deadlineReminder
+    }
+
+    var body: some View {
+        Button {
+            if reminder == nil {
+                store.enableDeadlineReminder(commitmentID: commitment.id)
+            } else {
+                store.setDeadlineReminder(commitmentID: commitment.id, nightBefore: false, morningOf: false)
+            }
+        } label: {
+            Image(systemName: reminder == nil ? "bell" : "bell.fill")
+                .font(.caption.weight(.semibold))
+                .frame(width: 30, height: 30)
+        }
+        .background(Circle().fill(reminder == nil ? Color(.tertiarySystemFill) : Color.indigo.opacity(0.12)))
+        .foregroundStyle(reminder == nil ? Color.secondary : Color.indigo)
+        .buttonStyle(.plain)
+        .accessibilityLabel(reminder == nil ? "Turn on deadline reminder" : "Turn off deadline reminder")
+        .accessibilityHint("A local reminder the evening before this commitment is due.")
+    }
+}
 
 struct NotThisWeekButton: View {
     @ObservedObject var store: CapacityStore

@@ -39,6 +39,16 @@ struct Resolution: Codable, Hashable {
     var note: String?
 }
 
+/// A commitment's deadline-reminder settings: the night-before nudge (on when
+/// the reminder is enabled) and the optional morning-of nudge. Off by default,
+/// chosen per commitment, local notifications only.
+struct DeadlineReminderSettings: Codable, Hashable {
+    var nightBefore: Bool = true
+    var morningOf: Bool = false
+
+    var isOn: Bool { nightBefore || morningOf }
+}
+
 struct Commitment: Identifiable, Codable, Hashable {
     var id = UUID()
     var title: String
@@ -51,10 +61,12 @@ struct Commitment: Identifiable, Codable, Hashable {
     var estimateFlags: Int = 0
     var deadlineFlags: Int = 0
     var resolution: Resolution?
+    /// Optional local deadline reminder, off by default.
+    var deadlineReminder: DeadlineReminderSettings?
 
     private enum CodingKeys: String, CodingKey {
         case id, title, project, ownerID, estimatedHours, dueDate, outcome
-        case createdAt, estimateFlags, deadlineFlags, resolution
+        case createdAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
     }
 
     init(
@@ -68,7 +80,8 @@ struct Commitment: Identifiable, Codable, Hashable {
         createdAt: Date = Date(),
         estimateFlags: Int = 0,
         deadlineFlags: Int = 0,
-        resolution: Resolution? = nil
+        resolution: Resolution? = nil,
+        deadlineReminder: DeadlineReminderSettings? = nil
     ) {
         self.id = id
         self.title = title
@@ -81,6 +94,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         self.estimateFlags = estimateFlags
         self.deadlineFlags = deadlineFlags
         self.resolution = resolution
+        self.deadlineReminder = deadlineReminder
     }
 
     init(from decoder: Decoder) throws {
@@ -96,6 +110,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         estimateFlags = try c.decodeIfPresent(Int.self, forKey: .estimateFlags) ?? 0
         deadlineFlags = try c.decodeIfPresent(Int.self, forKey: .deadlineFlags) ?? 0
         resolution = try c.decodeIfPresent(Resolution.self, forKey: .resolution)
+        deadlineReminder = try c.decodeIfPresent(DeadlineReminderSettings.self, forKey: .deadlineReminder)
     }
 
     /// Deferred commitments return to the board when their target week arrives.

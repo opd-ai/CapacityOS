@@ -26,6 +26,7 @@ struct CommitmentReviewView: View {
                     VStack(spacing: 20) {
                         detailCard(commitment)
                         flagSection(commitment)
+                        reminderSection(commitment)
                         deScopeSection(commitment)
                         decisionSection(commitment)
                     }
@@ -167,6 +168,102 @@ struct CommitmentReviewView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+
+    // MARK: - Deadline reminders
+
+    private func reminderSection(_ commitment: Commitment) -> some View {
+        let reminder = commitment.deadlineReminder ?? DeadlineReminderSettings()
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Deadline Reminders")
+                .font(.title3.weight(.semibold))
+
+            Text("A local nudge when the deadline sneaks up. The reminder only reaches whoever set it — it never leaves this device.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            Toggle(isOn: nightBinding(commitment)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("The night before")
+                        .font(.subheadline.weight(.medium))
+                    Text("Arrives at 8:00 in the evening.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if commitment.deadlineReminder != nil {
+                Toggle(isOn: morningBinding(commitment)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("The morning it is due")
+                            .font(.subheadline.weight(.medium))
+                        Text("Arrives at 8:00 that day.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            if reminder.nightBefore {
+                reminderPreview(DeadlineReminderCopy.nightBeforeBody(for: commitment))
+            } else if reminder.morningOf {
+                reminderPreview(DeadlineReminderCopy.morningOfBody(for: commitment))
+            }
+
+            Text("Turning both off silences the reminders — one tap.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            if store.notificationsDenied {
+                Text("Notifications are turned off in iOS Settings, so reminders can't arrive.")
+                    .font(.caption)
+                    .foregroundStyle(Color.overload)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .tint(.indigo)
+    }
+
+    private func reminderPreview(_ body: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "bell.badge")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.indigo)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.indigo.opacity(0.12)))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("DEADLINE — PREVIEW")
+                    .font(.caption2.weight(.semibold))
+                    .kerning(0.6)
+                    .foregroundStyle(.secondary)
+                Text(body)
+                    .font(.footnote)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Color.indigo.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func nightBinding(_ commitment: Commitment) -> Binding<Bool> {
+        Binding(
+            get: { commitment.deadlineReminder?.nightBefore ?? false },
+            set: { store.setDeadlineReminder(commitmentID: commitment.id, nightBefore: $0, morningOf: commitment.deadlineReminder?.morningOf ?? false) }
+        )
+    }
+
+    private func morningBinding(_ commitment: Commitment) -> Binding<Bool> {
+        Binding(
+            get: { commitment.deadlineReminder?.morningOf ?? false },
+            set: { store.setDeadlineReminder(commitmentID: commitment.id, nightBefore: commitment.deadlineReminder?.nightBefore ?? false, morningOf: $0) }
+        )
     }
 
     // MARK: - De-scope
