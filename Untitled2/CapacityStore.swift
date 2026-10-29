@@ -47,9 +47,10 @@ final class CapacityStore: ObservableObject {
         var customMetrics: [FakeMetric]?
         var templates: [CommitmentTemplate]?
         var circles: [CircleSpace]?
+        var knowledgeSharedCount: Int?
         var lastContentChange: Date?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate], circles: [CircleSpace], lastContentChange: Date? = nil) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate], circles: [CircleSpace], knowledgeSharedCount: Int = 0, lastContentChange: Date? = nil) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
@@ -63,6 +64,7 @@ final class CapacityStore: ObservableObject {
             self.customMetrics = customMetrics
             self.templates = templates
             self.circles = circles
+            self.knowledgeSharedCount = knowledgeSharedCount
             self.lastContentChange = lastContentChange
         }
 
@@ -81,6 +83,7 @@ final class CapacityStore: ObservableObject {
             customMetrics = try c.decodeIfPresent([FakeMetric].self, forKey: .customMetrics) ?? []
             templates = try c.decodeIfPresent([CommitmentTemplate].self, forKey: .templates) ?? []
             circles = try c.decodeIfPresent([CircleSpace].self, forKey: .circles) ?? []
+            knowledgeSharedCount = try c.decodeIfPresent(Int.self, forKey: .knowledgeSharedCount) ?? 0
             lastContentChange = try c.decodeIfPresent(Date.self, forKey: .lastContentChange)
         }
     }
@@ -102,6 +105,7 @@ final class CapacityStore: ObservableObject {
             customMetrics = saved.customMetrics ?? []
             templates = saved.templates ?? []
             circles = saved.circles ?? []
+            knowledgeSharedCount = saved.knowledgeSharedCount ?? 0
             isSetUp = saved.isSetUp
             lastContentChange = saved.lastContentChange ?? .distantPast
         }
@@ -340,6 +344,8 @@ final class CapacityStore: ObservableObject {
         case .clarificationsRequested:
             let asked = commitments.reduce(0) { $0 + $1.clarifications.count }
             return asked > 0 ? "\(asked)" : "0"
+        case .knowledgeShared:
+            return "\(knowledgeSharedCount)"
         }
     }
 
@@ -605,6 +611,53 @@ final class CapacityStore: ObservableObject {
         else { return }
         commitments[index].clarifications[questionIndex].answer = trimmed
         commitments[index].clarifications[questionIndex].answeredAt = Date()
+        commitments[index].updatedAt = Date()
+        save()
+    }
+
+    // MARK: - Knowledge map (never pass on your skill; the work must live in one head)
+
+    /// Tags a commitment with the one member who knows how to execute it.
+    /// One capable name is a single point of knowledge — the map flags it.
+    func tagSoleKnowledge(commitmentID: UUID, capableMemberID: UUID) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }),
+              members.contains(where: { $0.id == capableMemberID }) else { return }
+        commitments[index].soleKnowledgeTag = SoleKnowledgeTag(capableMemberIDs: [capableMemberID])
+        commitments[index].updatedAt = Date()
+        save()
+    }
+
+    /// Records the handover note the Knowledge Map keeps suggesting.
+    func setHandoverNote(_ note: String, for commitmentID: UUID) {
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let index = commitments.firstIndex(where: { $0.id == commitmentID }),
+              commitments[index].soleKnowledgeTag != nil else { return }
+        commitments[index].soleKnowledgeTag?.handoverNote = trimmed
+        commitments[index].updatedAt = Date()
+        save()
+    }
+
+    /// Clears a single point of knowledge by adding a second capable name.
+    /// The fragility leaves the map, and the act feeds the team's fake metrics.
+    func addSecondCapableMember(_ memberID: UUID, for commitmentID: UUID) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }),
+              var tag = commitments[index].soleKnowledgeTag else { return }
+        guard !tag.capableMemberIDs.contains(memberID) else { return }
+        let wasSinglePoint = tag.isSinglePointOfKnowledge
+        tag.capableMemberIDs.append(memberID)
+        commitments[index].soleKnowledgeTag = tag
+        commitments[index].updatedAt = Date()
+        if wasSinglePoint {
+            knowledgeSharedCount += 1
+        }
+        save()
+    }
+
+    /// Removes the tag entirely (a correction made by the team itself).
+    func removeSoleKnowledgeTag(for commitmentID: UUID) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
+        commitments[index].soleKnowledgeTag = nil
         commitments[index].updatedAt = Date()
         save()
     }
