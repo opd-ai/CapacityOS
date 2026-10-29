@@ -368,6 +368,13 @@ private struct LogEntryRow: View {
                     }
                 }
 
+                if let channel = commitment.channelOfRecord {
+                    Text("Channel: \(channel.displayName)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+
                 if resolution?.type == .deferred,
                    let note = resolution?.note, !note.isEmpty {
                     Text("“\(note)”")

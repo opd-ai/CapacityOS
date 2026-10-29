@@ -201,6 +201,9 @@ struct BoardView: View {
                                     if commitment.resolution == nil {
                                         CommitmentReminderBell(store: store, commitment: commitment)
                                         NotThisWeekButton(store: store, commitment: commitment)
+                                        if commitment.channelOfRecord?.needsChannel == true {
+                                            ChannelAssignmentMenu(store: store, commitment: commitment)
+                                        }
                                     }
                                 }
                                 if BareMinimumEngine.isActive(for: store),
@@ -536,6 +539,18 @@ struct CommitmentRow: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                if commitment.channelOfRecord?.needsChannel == true {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("NEEDS A CHANNEL")
+                            .font(.caption2.weight(.bold))
+                            .kerning(0.6)
+                            .foregroundStyle(Color.overload)
+                        Text("Verbal requests do not exist. Please resubmit through channels.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
 
             Spacer()
@@ -624,6 +639,35 @@ struct NotThisWeekButton: View {
         .padding(.trailing, 12)
         .accessibilityLabel("Not this week")
         .accessibilityHint("Marks this commitment deferred to next week with a ready-made explanation.")
+    }
+}
+
+// MARK: - Channel of record (the paperwork trail: hallway requests do not exist)
+
+struct ChannelAssignmentMenu: View {
+    @ObservedObject var store: CapacityStore
+    let commitment: Commitment
+
+    var body: some View {
+        Menu {
+            ForEach(ChannelOfRecord.realChannels) { channel in
+                Button(channel.displayName) {
+                    withAnimation {
+                        store.setChannelOfRecord(channel, for: commitment.id)
+                    }
+                }
+            }
+        } label: {
+            Label("Assign channel", systemImage: "folder.badge.plus")
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+        }
+        .background(Capsule().fill(Color(.tertiarySystemFill)))
+        .foregroundStyle(.indigo)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Assign a channel of record")
+        .accessibilityHint("Files the paperwork: this commitment arrived through a real channel. One tap, no ceremony.")
     }
 }
 

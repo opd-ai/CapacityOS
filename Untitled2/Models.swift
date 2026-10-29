@@ -49,6 +49,35 @@ struct DeadlineReminderSettings: Codable, Hashable {
     var isOn: Bool { nightBefore || morningOf }
 }
 
+/// The paperwork trail a commitment claims to have arrived through.
+/// 'Insist on doing everything through channels' — a hallway does not count.
+enum ChannelOfRecord: String, Codable, CaseIterable, Identifiable {
+    case circle
+    case meeting
+    case emailChain
+    case slackThread
+    case hallway
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .circle: return "In a circle"
+        case .meeting: return "In a meeting"
+        case .emailChain: return "Email chain"
+        case .slackThread: return "Slack thread (13 messages, 0 decisions)"
+        case .hallway: return "A hallway, which does not count"
+        }
+    }
+
+    /// A hallway is not a channel — the commitment keeps asking for paperwork
+    /// until a real one is assigned.
+    var needsChannel: Bool { self == .hallway }
+
+    /// The channels that count, for one-tap assignment on the board.
+    static var realChannels: [ChannelOfRecord] { allCases.filter { !$0.needsChannel } }
+}
+
 struct Commitment: Identifiable, Codable, Hashable {
     var id = UUID()
     var title: String
@@ -66,10 +95,13 @@ struct Commitment: Identifiable, Codable, Hashable {
     var resolution: Resolution?
     /// Optional local deadline reminder, off by default.
     var deadlineReminder: DeadlineReminderSettings?
+    /// The paperwork trail this commitment claims to have arrived through.
+    var channelOfRecord: ChannelOfRecord?
 
     private enum CodingKeys: String, CodingKey {
         case id, title, project, ownerID, estimatedHours, dueDate, outcome
         case createdAt, updatedAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
+        case channelOfRecord
     }
 
     init(
@@ -85,7 +117,8 @@ struct Commitment: Identifiable, Codable, Hashable {
         estimateFlags: Int = 0,
         deadlineFlags: Int = 0,
         resolution: Resolution? = nil,
-        deadlineReminder: DeadlineReminderSettings? = nil
+        deadlineReminder: DeadlineReminderSettings? = nil,
+        channelOfRecord: ChannelOfRecord? = nil
     ) {
         self.id = id
         self.title = title
@@ -100,6 +133,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         self.deadlineFlags = deadlineFlags
         self.resolution = resolution
         self.deadlineReminder = deadlineReminder
+        self.channelOfRecord = channelOfRecord
     }
 
     init(from decoder: Decoder) throws {
@@ -117,6 +151,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         deadlineFlags = try c.decodeIfPresent(Int.self, forKey: .deadlineFlags) ?? 0
         resolution = try c.decodeIfPresent(Resolution.self, forKey: .resolution)
         deadlineReminder = try c.decodeIfPresent(DeadlineReminderSettings.self, forKey: .deadlineReminder)
+        channelOfRecord = try c.decodeIfPresent(ChannelOfRecord.self, forKey: .channelOfRecord)
     }
 
     /// Deferred commitments return to the board when their target week arrives.

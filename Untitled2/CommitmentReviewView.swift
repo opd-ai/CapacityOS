@@ -107,6 +107,26 @@ struct CommitmentReviewView: View {
                 }
             }
 
+            if let channel = commitment.channelOfRecord {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("CHANNEL OF RECORD")
+                        .font(.caption2.weight(.semibold))
+                        .kerning(0.6)
+                        .foregroundStyle(.secondary)
+                    Text(channel.displayName)
+                        .font(.subheadline)
+                    if channel.needsChannel {
+                        Text("Verbal requests do not exist. Please resubmit through channels.")
+                            .font(.caption)
+                            .foregroundStyle(Color.overload)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.tertiarySystemFill))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
             if !commitment.outcome.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("EXPECTED OUTCOME")

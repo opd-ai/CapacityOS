@@ -532,6 +532,15 @@ final class CapacityStore: ObservableObject {
         save()
     }
 
+    /// Assigns (or re-assigns) a commitment's channel of record. Verbal requests
+    /// do not exist — one tap files the paperwork, no ceremony.
+    func setChannelOfRecord(_ channel: ChannelOfRecord, for commitmentID: UUID) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
+        commitments[index].channelOfRecord = channel
+        commitments[index].updatedAt = Date()
+        save()
+    }
+
     func toggleFlag(commitmentID: UUID, isEstimate: Bool) {
         guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
         if isEstimate {

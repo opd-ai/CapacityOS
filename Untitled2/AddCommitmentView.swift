@@ -22,6 +22,7 @@ struct AddCommitmentView: View {
     @State private var notDoingMatch: NotDoingEntry?
     @State private var showTemplateSaved = false
     @State private var didPrefill = false
+    @State private var channel: ChannelOfRecord = .circle
 
     private var isEditing: Bool { editingCommitmentID != nil }
 
@@ -179,6 +180,18 @@ struct AddCommitmentView: View {
                 }
 
                 Section {
+                    Picker("Channel of record", selection: $channel) {
+                        ForEach(ChannelOfRecord.allCases) { channel in
+                            Text(channel.displayName).tag(channel)
+                        }
+                    }
+                } header: {
+                    Text("Channel of Record")
+                } footer: {
+                    Text("Where did this work enter from? Verbal requests do not exist. Please resubmit through channels.")
+                }
+
+                Section {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(impactLine)
                             .font(.footnote)
@@ -257,6 +270,7 @@ struct AddCommitmentView: View {
                 dueDate = commitment.dueDate
                 outcome = commitment.outcome
                 ownerID = commitment.ownerID
+                channel = commitment.channelOfRecord ?? .circle
 
                 if let existing = store.projectNames.first(where: {
                     $0.caseInsensitiveCompare(commitment.project) == .orderedSame
@@ -316,6 +330,7 @@ struct AddCommitmentView: View {
                 dueDate: dueDate,
                 outcome: outcome
             )
+            store.setChannelOfRecord(channel, for: commitment.id)
         } else {
             store.addCommitment(
                 Commitment(
@@ -324,7 +339,8 @@ struct AddCommitmentView: View {
                     ownerID: ownerID,
                     estimatedHours: hours,
                     dueDate: dueDate,
-                    outcome: outcome
+                    outcome: outcome,
+                    channelOfRecord: channel
                 )
             )
         }
