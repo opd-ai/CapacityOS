@@ -36,6 +36,13 @@ final class CapacityStore: ObservableObject {
     /// Commitments still on this week's board: not dropped, and not deferred to a future week.
     var activeCommitments: [Commitment] { commitments.filter(\.isActiveThisWeek) }
 
+    /// Every commitment the team has decided something about, newest decision first.
+    var resolvedCommitments: [Commitment] {
+        commitments
+            .filter { $0.resolution != nil }
+            .sorted { ($0.resolution?.decidedAt ?? .distantPast) > ($1.resolution?.decidedAt ?? .distantPast) }
+    }
+
     var availableHours: Double { members.reduce(0) { $0 + $1.weeklyHours } }
     var committedHours: Double { activeCommitments.reduce(0) { $0 + $1.estimatedHours } }
     var commitmentDebt: Double { committedHours - availableHours }

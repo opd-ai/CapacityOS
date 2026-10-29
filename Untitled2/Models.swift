@@ -106,6 +106,17 @@ struct Commitment: Identifiable, Codable, Hashable {
             return true
         }
     }
+/// Hours the team took back with this decision.
+    var hoursReclaimed: Double {
+        guard let res = resolution else { return 0 }
+        switch res.type {
+        case .dropped: return estimatedHours
+        case .deferred: return estimatedHours
+        case .reduced:
+            guard let previous = res.previousHours, let new = res.newHours else { return 0 }
+            return max(0, previous - new)
+        }
+    }
 }
 
 extension Color {

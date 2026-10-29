@@ -26,6 +26,10 @@ struct MainTabView: View {
                 .tabItem {
                     Label("Board", systemImage: "square.grid.2x2")
                 }
+            ResolutionLogView(store: store)
+                .tabItem {
+                    Label("Log", systemImage: "scroll")
+                }
             TeamView(store: store)
                 .tabItem {
                     Label("Team", systemImage: "person.2")
