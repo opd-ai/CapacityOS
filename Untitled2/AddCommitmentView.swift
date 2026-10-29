@@ -18,6 +18,7 @@ struct AddCommitmentView: View {
     @State private var dueDate = Date().addingTimeInterval(7 * 24 * 3600)
     @State private var outcome = ""
     @State private var notDoingMatch: NotDoingEntry?
+    @State private var showTemplateSaved = false
 
     private var canSave: Bool {
         !title.trimmingCharacters(in: .whitespaces).isEmpty && hours > 0
@@ -30,6 +31,30 @@ struct AddCommitmentView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !store.templates.isEmpty {
+                    Section {
+                        Menu {
+                            ForEach(store.templates) { template in
+                                Button("\(template.title) — \(template.project), \(formatHours(template.hours)) h") {
+                                    apply(template)
+                                }
+                            }
+                        } label: {
+                            HStack {
+                                Label("Start from template", systemImage: "square.on.square.dashed")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(.indigo)
+                                Spacer()
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } footer: {
+                        Text("One tap fills in the task, project, effort, and outcome. Only owner and due date are left to you.")
+                    }
+                }
+
                 Section("Task") {
                     TextField("What needs doing?", text: $title)
                         .font(.headline)
@@ -116,12 +141,30 @@ struct AddCommitmentView: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            saveAsTemplate()
+                        } label: {
+                            Label("Save as template", systemImage: "bookmark.plus")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .accessibilityLabel("More actions")
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
                         save()
                     }
                     .disabled(!canSave || (useNewProject && newProjectName.trimmingCharacters(in: .whitespaces).isEmpty))
                 }
+            }
+            .alert("Template saved", isPresented: $showTemplateSaved) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text("Recurring work can now start from it. Templates store no owner or due date, and stay in the team space.")
             }
         }
         .presentationDetents([.large])
@@ -134,6 +177,31 @@ struct AddCommitmentView: View {
         .onChange(of: title) { _, newValue in
             notDoingMatch = store.notDoingWarning(for: newValue)
         }
+    }
+
+    /// One-tap start: fills the task, project, effort, and outcome from the
+    /// template. Owner and due date stay for the member.
+    private func apply(_ template: CommitmentTemplate) {
+        title = template.title
+
+        if let existing = store.projectNames.first(where: {
+            $0.caseInsensitiveCompare(template.project) == .orderedSame
+        }) {
+            project = existing
+            useNewProject = false
+        } else if template.project != "Unassigned" {
+            useNewProject = true
+            newProjectName = template.project
+        }
+
+        hours = max(0.5, template.hours)
+        outcome = template.outcome ?? ""
+        notDoingMatch = store.notDoingWarning(for: template.title)
+    }
+
+    private func saveAsTemplate() {
+        store.addTemplate(title: title, project: resolvedProject, hours: hours, outcome: outcome)
+        showTemplateSaved = true
     }
 
     private func save() {

@@ -92,6 +92,45 @@ struct TeamView: View {
                 }
 
                 Section {
+                    ForEach(store.templates) { template in
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(template.title)
+                                .font(.subheadline.weight(.semibold))
+
+                            Text("\(template.project) · \(formatHours(template.hours)) h")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+
+                            if let outcome = template.outcome, !outcome.isEmpty {
+                                Text(outcome)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .swipeActions {
+                            Button(role: .destructive) {
+                                store.removeTemplate(template)
+                            } label: {
+                                Label("Remove", systemImage: "trash")
+                            }
+                        }
+                    }
+
+                    if store.templates.isEmpty {
+                        Text("No templates yet. On the Add Commitment sheet, fill in recurring work once and use the ••• menu to save it as a template.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.vertical, 2)
+                    }
+                } header: {
+                    Text("Commitment Templates")
+                } footer: {
+                    Text("Recurring work starts from these with one tap on the Add sheet. A template stores the task, project, effort, and outcome — never an owner or due date — and stays in the team space.")
+                }
+
+                Section {
                     HStack {
                         Text("Team Name")
                         Spacer()

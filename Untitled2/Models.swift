@@ -344,6 +344,41 @@ struct NotDoingEntry: Identifiable, Codable, Hashable {
     }
 }
 
+/// A saved starting point for recurring work: task name, project, rough effort,
+/// and expected outcome — deliberately no owner and no due date. Those are the
+/// only two things a member fills in when starting a commitment from a template.
+struct CommitmentTemplate: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var title: String
+    var project: String
+    var hours: Double
+    var outcome: String?
+    var createdAt: Date = Date()
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, project, hours, outcome, createdAt
+    }
+
+    init(id: UUID = UUID(), title: String, project: String, hours: Double, outcome: String?, createdAt: Date = Date()) {
+        self.id = id
+        self.title = title
+        self.project = project
+        self.hours = hours
+        self.outcome = outcome
+        self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        project = try c.decode(String.self, forKey: .project)
+        hours = try c.decode(Double.self, forKey: .hours)
+        outcome = try c.decodeIfPresent(String.self, forKey: .outcome)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+    }
+}
+
 /// One weekly check-in on a team agreement: 'Did we hold this?'
 struct AgreementCheckIn: Codable, Hashable {
     enum Answer: String, Codable {

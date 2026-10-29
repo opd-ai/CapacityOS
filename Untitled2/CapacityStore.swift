@@ -17,6 +17,7 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var invisibleWorkEntries: [InvisibleWorkEntry] = []
     @Published private(set) var agreements: [Agreement] = []
     @Published private(set) var customMetrics: [FakeMetric] = []
+    @Published private(set) var templates: [CommitmentTemplate] = []
     @Published private(set) var isSetUp: Bool = false
     /// True when iOS denied notification permission — reminders are on but can't arrive.
     @Published var notificationsDenied: Bool = false
@@ -33,8 +34,9 @@ final class CapacityStore: ObservableObject {
         var invisibleWorkEntries: [InvisibleWorkEntry]?
         var agreements: [Agreement]?
         var customMetrics: [FakeMetric]?
+        var templates: [CommitmentTemplate]?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric]) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate]) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
@@ -46,6 +48,7 @@ final class CapacityStore: ObservableObject {
             self.invisibleWorkEntries = invisibleWorkEntries
             self.agreements = agreements
             self.customMetrics = customMetrics
+            self.templates = templates
         }
 
         init(from decoder: Decoder) throws {
@@ -61,6 +64,7 @@ final class CapacityStore: ObservableObject {
             invisibleWorkEntries = try c.decodeIfPresent([InvisibleWorkEntry].self, forKey: .invisibleWorkEntries) ?? []
             agreements = try c.decodeIfPresent([Agreement].self, forKey: .agreements) ?? []
             customMetrics = try c.decodeIfPresent([FakeMetric].self, forKey: .customMetrics) ?? []
+            templates = try c.decodeIfPresent([CommitmentTemplate].self, forKey: .templates) ?? []
         }
     }
 
@@ -79,6 +83,7 @@ final class CapacityStore: ObservableObject {
             invisibleWorkEntries = saved.invisibleWorkEntries ?? []
             agreements = saved.agreements ?? []
             customMetrics = saved.customMetrics ?? []
+            templates = saved.templates ?? []
             isSetUp = saved.isSetUp
         }
         refreshWeekSnapshot()
@@ -593,6 +598,33 @@ final class CapacityStore: ObservableObject {
         save()
     }
 
+    // MARK: - Commitment templates (recurring work, started in one tap)
+
+    /// Saves recurring work as a template: task name, project, rough effort, and
+    /// expected outcome. Deliberately no owner and no due date — those stay for
+    /// whoever starts the next one.
+    func addTemplate(title: String, project: String, hours: Double, outcome: String) {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty, hours > 0 else { return }
+        let trimmedProject = project.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedOutcome = outcome.trimmingCharacters(in: .whitespacesAndNewlines)
+        templates.append(
+            CommitmentTemplate(
+                title: trimmedTitle,
+                project: trimmedProject.isEmpty ? "Unassigned" : trimmedProject,
+                hours: hours,
+                outcome: trimmedOutcome.isEmpty ? nil : trimmedOutcome
+            )
+        )
+        save()
+    }
+
+    /// Removes a template (managed on the team page).
+    func removeTemplate(_ template: CommitmentTemplate) {
+        templates.removeAll { $0.id == template.id }
+        save()
+    }
+
     // MARK: - Team achievements (earned by the team, never by individuals)
 
     func earnedAchievement(for type: AchievementType) -> EarnedAchievement? {
@@ -646,7 +678,8 @@ final class CapacityStore: ObservableObject {
             meetingEntries: meetingEntries,
             invisibleWorkEntries: invisibleWorkEntries,
             agreements: agreements,
-            customMetrics: customMetrics
+            customMetrics: customMetrics,
+            templates: templates
         )
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)
