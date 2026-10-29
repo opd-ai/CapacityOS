@@ -148,11 +148,13 @@ struct ResolutionLogView: View {
     private enum LogEntry {
         case resolution(Commitment)
         case letterUnlock(LetterUnlockRecord)
+        case complianceCopy(ComplianceCopyRecord)
 
         var id: UUID {
             switch self {
             case .resolution(let commitment): return commitment.id
             case .letterUnlock(let record): return record.id
+            case .complianceCopy(let record): return record.id
             }
         }
 
@@ -160,15 +162,18 @@ struct ResolutionLogView: View {
             switch self {
             case .resolution(let commitment): return commitment.resolution?.decidedAt ?? .distantPast
             case .letterUnlock(let record): return record.unlockedAt
+            case .complianceCopy(let record): return record.filedAt
             }
         }
     }
 
     private var totalEntryCount: Int {
-        store.resolvedCommitments.count + store.letterUnlockRecords.count
+        store.resolvedCommitments.count + store.letterUnlockRecords.count + store.complianceCopyRecords.count
     }
 
-    /// Decisions and letter-of-the-agreement unlockings, merged and chronological.
+    /// Decisions, letter-of-the-agreement unlockings, and compliance copies,
+    /// merged and chronological. The copies honor the same filters as the
+    /// decisions they duplicate.
     private var logEntries: [LogEntry] {
         var entries = filteredLog.map { LogEntry.resolution($0) }
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -182,7 +187,23 @@ struct ResolutionLogView: View {
             }
             return true
         }
+        // Compliance copies carry the same decision type, week, and title as the
+        // entry they duplicate — they pass the filters the same way, so the
+        // paperwork stays consistent.
+        let copies = store.complianceCopyRecords.filter { record in
+            if let type = decisionFilter.resolutionType, record.decisionType != type {
+                return false
+            }
+            if let week = weekFilter, WeekClock.weekStart(from: record.filedAt) != week {
+                return false
+            }
+            if !query.isEmpty, !"\(record.commitmentTitle) \(record.distributionList)".localizedStandardContains(query) {
+                return false
+            }
+            return true
+        }
         entries.append(contentsOf: unlockRecords.map { LogEntry.letterUnlock($0) })
+        entries.append(contentsOf: copies.map { LogEntry.complianceCopy($0) })
         return entries.sorted { $0.date > $1.date }
     }
 
@@ -261,6 +282,8 @@ struct ResolutionLogView: View {
                             LogEntryRow(store: store, commitment: commitment)
                         case .letterUnlock(let record):
                             LetterUnlockRow(record: record)
+                        case .complianceCopy(let record):
+                            ComplianceCopyRow(record: record)
                         }
                         if index < logEntries.count - 1 {
                             Divider().padding(.leading, 58)
@@ -507,6 +530,69 @@ private struct LetterUnlockRow: View {
         .padding(.vertical, 12)
         .background(Color(.secondarySystemGroupedBackground))
         .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - Compliance copy entry (a ceremonial second copy of a decision)
+
+private struct ComplianceCopyRow: View {
+    let record: ComplianceCopyRecord
+
+    private var typeLabel: String {
+        switch record.decisionType {
+        case .dropped: return "Dropped"
+        case .deferred: return "Deferred"
+        case .reduced: return "Reduced"
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "doc.on.doc")
+                .font(.caption)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Color.indigo.opacity(0.12)))
+                .foregroundStyle(.indigo)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(record.commitmentTitle)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text("COMPLIANCE COPY · \(typeLabel.uppercased())")
+                        .font(.caption2.weight(.bold))
+                        .kerning(0.6)
+                        .foregroundStyle(.indigo)
+                }
+                Text("cc: \(record.distributionList)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            VStack(alignment: .trailing, spacing: 3) {
+                if record.hours > 0 {
+                    Text("−\(formatHours(record.hours))h")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.green)
+                }
+                Text(record.filedAt.formatted(.dateTime.month().day()))
+                    .font(.caption2.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color(.secondarySystemGroupedBackground))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func formatHours(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(Int(value))
+            : String(format: "%.1f", value)
     }
 }
 

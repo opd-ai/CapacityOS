@@ -582,11 +582,38 @@ struct CommitmentReviewView: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity)
+
+            Divider()
+
+            Toggle(isOn: complianceCopiesBinding) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Compliance copies")
+                        .font(.subheadline.weight(.medium))
+                    Text("Extra copies for extra legitimacy.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if store.complianceCopiesEnabled {
+                Text("Every decision files a ceremonial second copy in the log, addressed to an invented distribution list and carrying the same hours. Nothing is ever sent anywhere.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 20))
+        .tint(.indigo)
+    }
+
+    private var complianceCopiesBinding: Binding<Bool> {
+        Binding(
+            get: { store.complianceCopiesEnabled },
+            set: { store.setComplianceCopies(enabled: $0) }
+        )
     }
 
     private func canRecord(_ commitment: Commitment) -> Bool {

@@ -19,6 +19,11 @@ final class CapacityStore: ObservableObject {
     /// Every recorded unlocking of a letter-of-the-agreement lock, filed in the
     /// resolution log. Device-local, like the meeting log.
     @Published private(set) var letterUnlockRecords: [LetterUnlockRecord] = []
+    /// Team-level toggle: when on, every decision files a ceremonial second copy
+    /// in the resolution log. Off by default — extra copies are opt-in bureaucracy.
+    @Published private(set) var complianceCopiesEnabled: Bool = false
+    /// The ceremonial second copies themselves. Device-local, like the meeting log.
+    @Published private(set) var complianceCopyRecords: [ComplianceCopyRecord] = []
     @Published private(set) var customMetrics: [FakeMetric] = []
     @Published private(set) var templates: [CommitmentTemplate] = []
     @Published private(set) var circles: [CircleSpace] = []
@@ -52,9 +57,11 @@ final class CapacityStore: ObservableObject {
         var circles: [CircleSpace]?
         var knowledgeSharedCount: Int?
         var letterUnlockRecords: [LetterUnlockRecord]?
+        var complianceCopiesEnabled: Bool?
+        var complianceCopyRecords: [ComplianceCopyRecord]?
         var lastContentChange: Date?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate], circles: [CircleSpace], knowledgeSharedCount: Int = 0, letterUnlockRecords: [LetterUnlockRecord] = [], lastContentChange: Date? = nil) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate], circles: [CircleSpace], knowledgeSharedCount: Int = 0, letterUnlockRecords: [LetterUnlockRecord] = [], complianceCopiesEnabled: Bool = false, complianceCopyRecords: [ComplianceCopyRecord] = [], lastContentChange: Date? = nil) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
@@ -70,6 +77,8 @@ final class CapacityStore: ObservableObject {
             self.circles = circles
             self.knowledgeSharedCount = knowledgeSharedCount
             self.letterUnlockRecords = letterUnlockRecords
+            self.complianceCopiesEnabled = complianceCopiesEnabled
+            self.complianceCopyRecords = complianceCopyRecords
             self.lastContentChange = lastContentChange
         }
 
@@ -90,6 +99,8 @@ final class CapacityStore: ObservableObject {
             circles = try c.decodeIfPresent([CircleSpace].self, forKey: .circles) ?? []
             knowledgeSharedCount = try c.decodeIfPresent(Int.self, forKey: .knowledgeSharedCount) ?? 0
             letterUnlockRecords = try c.decodeIfPresent([LetterUnlockRecord].self, forKey: .letterUnlockRecords) ?? []
+            complianceCopiesEnabled = try c.decodeIfPresent(Bool.self, forKey: .complianceCopiesEnabled) ?? false
+            complianceCopyRecords = try c.decodeIfPresent([ComplianceCopyRecord].self, forKey: .complianceCopyRecords) ?? []
             lastContentChange = try c.decodeIfPresent(Date.self, forKey: .lastContentChange)
         }
     }
@@ -113,6 +124,8 @@ final class CapacityStore: ObservableObject {
             circles = saved.circles ?? []
             knowledgeSharedCount = saved.knowledgeSharedCount ?? 0
             letterUnlockRecords = saved.letterUnlockRecords ?? []
+            complianceCopiesEnabled = saved.complianceCopiesEnabled ?? false
+            complianceCopyRecords = saved.complianceCopyRecords ?? []
             isSetUp = saved.isSetUp
             lastContentChange = saved.lastContentChange ?? .distantPast
         }
@@ -340,6 +353,28 @@ final class CapacityStore: ObservableObject {
             letterUnlockRecords.append(LetterUnlockRecord(agreementText: agreement.text))
         }
         save()
+    }
+
+    // MARK: - Compliance copies (multiply paperwork in plausible ways)
+
+    /// Team-level toggle for the ceremonial second copies. Off by default.
+    func setComplianceCopies(enabled: Bool) {
+        complianceCopiesEnabled = enabled
+        save()
+    }
+
+    /// With compliance copies on, a decision files a ceremonial second entry in
+    /// the resolution log, addressed to an invented distribution list and carrying
+    /// the same hours as the original so the totals stay honest.
+    private func fileComplianceCopy(for commitment: Commitment, type: ResolutionType) {
+        complianceCopyRecords.append(
+            ComplianceCopyRecord(
+                commitmentTitle: commitment.title,
+                decisionType: type,
+                hours: commitment.hoursReclaimed,
+                distributionList: ComplianceCopyRecord.distributionLists.randomElement() ?? "the audit that does not exist"
+            )
+        )
     }
 
     // MARK: - Synergy meter & heroics (team-level fake metrics fed by real team data)
@@ -761,6 +796,11 @@ final class CapacityStore: ObservableObject {
             commitments[index].resolution?.note = "Declined during deliberation. It never existed, legally."
         }
         commitments[index].updatedAt = Date()
+        // 'Multiply paperwork in plausible ways': with the toggle on, every Drop,
+        // Defer, or Reduce automatically files its ceremonial second copy.
+        if complianceCopiesEnabled {
+            fileComplianceCopy(for: commitments[index], type: type)
+        }
         switch type {
         case .reduced:
             award(.scopeCreepContained)
@@ -1076,6 +1116,8 @@ final class CapacityStore: ObservableObject {
             circles: circles,
             knowledgeSharedCount: knowledgeSharedCount,
             letterUnlockRecords: letterUnlockRecords,
+            complianceCopiesEnabled: complianceCopiesEnabled,
+            complianceCopyRecords: complianceCopyRecords,
             lastContentChange: lastContentChange
         )
         if let data = try? JSONEncoder().encode(state) {

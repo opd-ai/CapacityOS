@@ -761,6 +761,52 @@ struct LetterUnlockRecord: Identifiable, Codable, Hashable {
     }
 }
 
+/// A ceremonial second copy of a team decision, filed in the resolution log
+/// when the compliance-copies toggle is on. It carries the same hours as the
+/// original so the totals stay honest — the extra paperwork is purely
+/// decorative bureaucracy, addressed to an invented distribution list.
+struct ComplianceCopyRecord: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var commitmentTitle: String
+    var decisionType: ResolutionType
+    var hours: Double
+    var distributionList: String
+    var filedAt: Date = Date()
+
+    /// The invented recipients. Nothing is ever actually sent anywhere.
+    static let distributionLists = [
+        "the audit that does not exist",
+        "the steering committee we formed last week",
+        "the compliance office of one",
+        "the quarterly review nobody scheduled",
+        "the process improvement committee (disbanded)",
+        "the governance council of record"
+    ]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, commitmentTitle, decisionType, hours, distributionList, filedAt
+    }
+
+    init(id: UUID = UUID(), commitmentTitle: String, decisionType: ResolutionType, hours: Double, distributionList: String, filedAt: Date = Date()) {
+        self.id = id
+        self.commitmentTitle = commitmentTitle
+        self.decisionType = decisionType
+        self.hours = hours
+        self.distributionList = distributionList
+        self.filedAt = filedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        commitmentTitle = try c.decode(String.self, forKey: .commitmentTitle)
+        decisionType = try c.decode(ResolutionType.self, forKey: .decisionType)
+        hours = try c.decodeIfPresent(Double.self, forKey: .hours) ?? 0
+        distributionList = try c.decodeIfPresent(String.self, forKey: .distributionList) ?? "the audit that does not exist"
+        filedAt = try c.decodeIfPresent(Date.self, forKey: .filedAt) ?? Date()
+    }
+}
+
 /// Team-level achievements that reward reducing Commitment Debt, never doing more.
 enum AchievementType: String, Codable, CaseIterable, Identifiable {
     case scopeCreepContained
