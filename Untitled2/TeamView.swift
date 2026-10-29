@@ -85,10 +85,16 @@ struct TeamView: View {
                     } label: {
                         Label("Knowledge Map", systemImage: "person.2")
                     }
+
+                    NavigationLink {
+                        QuietQuittingPlaybookView(store: store)
+                    } label: {
+                        Label("Quiet Quitting Playbook", systemImage: "book.closed")
+                    }
                 } header: {
                     Text("Knowledge Map")
                 } footer: {
-                    Text("Work that lives in one head, mapped: tag what only one member can execute, read the handover note it keeps asking for, and clear a tag by adding a second capable name.")
+                    Text("Work that lives in one head, mapped: tag what only one member can execute, read the handover note it keeps asking for, and clear a tag by adding a second capable name. The playbook below it is the field guide of ready-made refusals.")
                 }
 
                 Section {

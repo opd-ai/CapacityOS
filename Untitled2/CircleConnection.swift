@@ -674,6 +674,11 @@ enum CircleConnectionFactory {
 /// The app-facing object: starts and stops sessions per circle and publishes
 /// each circle's connection state for the UI.
 final class CircleConnectionEngine: ObservableObject {
+    /// One app-wide instance: the circles UI and the Quiet Quitting Playbook
+    /// both use it, so a line shared from the playbook lands in the same live
+    /// room the chat shows — same session, same feed, same connection state.
+    static let shared = CircleConnectionEngine()
+
     @Published private(set) var states: [UUID: CircleLinkState] = [:]
     @Published private(set) var summaries: [UUID: String] = [:]
 

@@ -194,7 +194,7 @@ private func qrCodeImage(for string: String) -> UIImage? {
 
 struct CirclesHomeView: View {
     @ObservedObject var store: CapacityStore
-    @StateObject private var links = CircleConnectionEngine()
+    @ObservedObject private var links = CircleConnectionEngine.shared
     @State private var showCreate = false
     @State private var showScanner = false
 
