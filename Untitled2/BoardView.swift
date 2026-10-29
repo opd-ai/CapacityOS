@@ -8,6 +8,43 @@ import SwiftUI
 struct BoardView: View {
     @ObservedObject var store: CapacityStore
     @State private var showAddCommitment = false
+    @State private var searchText = ""
+    @State private var selectedProject: String?
+
+    private var isFilterActive: Bool {
+        !searchText.trimmingCharacters(in: .whitespaces).isEmpty || selectedProject != nil
+    }
+
+    private var filteredCommitments: [Commitment] {
+        var items = store.activeCommitments
+        if let selectedProject {
+            items = items.filter { $0.project == selectedProject }
+        }
+        let query = searchText.trimmingCharacters(in: .whitespaces)
+        if !query.isEmpty {
+            items = items.filter { commitment in
+                commitment.title.localizedStandardContains(query)
+                    || commitment.project.localizedStandardContains(query)
+                    || (store.member(for: commitment.ownerID)?.name ?? "")
+                        .localizedStandardContains(query)
+            }
+        }
+        return items
+    }
+
+    private var countLabel: String {
+        let total = store.activeCommitments.count
+        let shown = filteredCommitments.count
+        if isFilterActive {
+            return "\(total) commitments, \(shown) shown"
+        }
+        return total == 1 ? "1 commitment" : "\(total) commitments"
+    }
+
+    private func clearFilters() {
+        searchText = ""
+        selectedProject = nil
+    }
 
     private var maxScale: Double {
         max(store.availableHours, store.committedHours, 1)
@@ -116,11 +153,23 @@ struct BoardView: View {
                 .font(.title3.weight(.semibold))
                 .padding(.leading, 4)
 
-            let grouped = Dictionary(grouping: store.activeCommitments, by: \.project)
+            if !store.activeCommitments.isEmpty {
+                filterBar
+                Text(countLabel)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 4)
+            }
+
+            let grouped = Dictionary(grouping: filteredCommitments, by: \.project)
             let projects = grouped.keys.sorted()
 
-            if projects.isEmpty {
-                EmptyBoardCard()
+            if filteredCommitments.isEmpty {
+                if store.activeCommitments.isEmpty {
+                    EmptyBoardCard()
+                } else {
+                    BoardNoMatchesCard()
+                }
             } else {
                 ForEach(projects, id: \.self) { project in
                     let items = (grouped[project] ?? [])
@@ -180,7 +229,101 @@ struct BoardView: View {
     }
 }
 
-// MARK: - Capacity card
+// MARK: - Board search & project filters
+
+extension BoardView {
+    fileprivate var filterBar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("Search commitments", text: $searchText)
+                    .font(.subheadline)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .accessibilityLabel("Search commitments")
+                    .accessibilityHint("Matches task titles, projects, and owners.")
+                if !searchText.isEmpty {
+                    Button {
+                        searchText = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Clear search")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color(.tertiarySystemFill)))
+
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(store.projectNames, id: \.self) { project in
+                        Button {
+                            selectedProject = (selectedProject == project) ? nil : project
+                        } label: {
+                            Text(project)
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                        }
+                        .background(
+                            Capsule().fill(
+                                selectedProject == project
+                                    ? Color.indigo
+                                    : Color(.tertiarySystemFill)
+                            )
+                        )
+                        .foregroundStyle(selectedProject == project ? .white : .primary)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Filter by project \(project)")
+                        .accessibilityHint("Shows only this project's commitments. Tap again to clear.")
+                    }
+
+                    if isFilterActive {
+                        Button {
+                            clearFilters()
+                        } label: {
+                            Label("Clear", systemImage: "xmark")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 7)
+                        }
+                        .background(Capsule().fill(Color.overload.opacity(0.14)))
+                        .foregroundStyle(Color.overload)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Clear all filters")
+                    }
+                }
+                .padding(.vertical, 1)
+            }
+        }
+    }
+}
+
+struct BoardNoMatchesCard: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+            Text("Nothing matches.")
+                .font(.subheadline.weight(.medium))
+            Text("The week is quieter than it looks.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 32)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
 
 struct CapacityCard: View {
     @ObservedObject var store: CapacityStore
