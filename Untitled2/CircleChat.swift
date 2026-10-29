@@ -6,11 +6,11 @@
 import SwiftUI
 
 /// The circle's live room: short messages, a one-question poll with
-/// tap-to-vote, solidarity pledges, an anonymous one-question census, and
-/// team decision cards confirmed together. Everything here is live-only —
-/// messages are delivered to connected members and kept in memory until the
-/// circle is done. There is no file sharing, no archive, and nothing stored
-/// server-side.
+/// tap-to-vote, solidarity pledges, an anonymous one-question census, shared
+/// refusal pacts with a clock, and team decision cards confirmed together.
+/// Everything here is live-only — messages are delivered to connected members
+/// and kept in memory until the circle is done. There is no file sharing, no
+/// archive, and nothing stored server-side.
 struct CircleChatView: View {
     @ObservedObject var store: CapacityStore
     @ObservedObject var links: CircleConnectionEngine
@@ -22,6 +22,7 @@ struct CircleChatView: View {
     @State private var showDecisionComposer = false
     @State private var showPledgeComposer = false
     @State private var showCensusComposer = false
+    @State private var showPactComposer = false
     @State private var pendingAttach: CircleConnectionEngine.CircleLiveMessage?
 
     private var circleID: UUID { circle.id }
@@ -73,6 +74,12 @@ struct CircleChatView: View {
         .sheet(isPresented: $showCensusComposer) {
             CensusComposer { question in
                 links.sendCensus(question: question, circleID: circleID, senderName: circle.displayName)
+            }
+            .presentationDetents([.medium])
+        }
+        .sheet(isPresented: $showPactComposer) {
+            PactComposer { text, weekday in
+                links.sendPact(text, weekday: weekday, circleID: circleID, senderName: circle.displayName)
             }
             .presentationDetents([.medium])
         }
@@ -223,6 +230,15 @@ struct CircleChatView: View {
                                 ) { choice in
                                     links.vote(messageID: message.id, choice: choice, circleID: circleID)
                                 }
+                            case .pact:
+                                PactControlsView(
+                                    message: message,
+                                    links: links,
+                                    circleID: circleID,
+                                    isLive: isLive
+                                ) {
+                                    links.togglePactCheckin(messageID: message.id, circleID: circleID)
+                                }
                             case .text:
                                 EmptyView()
                             }
@@ -351,6 +367,11 @@ struct CircleChatView: View {
                     Label("Run a solidarity census", systemImage: "checkmark.square")
                 }
                 Button {
+                    showPactComposer = true
+                } label: {
+                    Label("Schedule a shared refusal", systemImage: "calendar.badge.exclamationmark")
+                }
+                Button {
                     showPollComposer = true
                 } label: {
                     Label("Raise a poll", systemImage: "chart.bar")
@@ -447,6 +468,7 @@ private struct MessageBubble<Controls: View>: View {
         case .decision: return "Team decision"
         case .pledge: return "Solidarity pledge"
         case .census: return "Solidarity census"
+        case .pact: return "Shared refusal"
         case .text: return ""
         }
     }
@@ -457,12 +479,13 @@ private struct MessageBubble<Controls: View>: View {
         case .decision: return "checkmark.seal"
         case .pledge: return "hand.raised.fill"
         case .census: return "checkmark.square"
+        case .pact: return "calendar.badge.exclamationmark"
         case .text: return ""
         }
     }
 
     private var bubbleBackground: Color {
-        if message.kind == .decision || message.kind == .pledge || message.kind == .census { return Color.indigo.opacity(0.08) }
+        if message.kind == .decision || message.kind == .pledge || message.kind == .census || message.kind == .pact { return Color.indigo.opacity(0.08) }
         if message.kind == .poll { return Color(.tertiarySystemGroupedBackground) }
         return mine ? Color.indigo.opacity(0.12) : Color(.tertiarySystemGroupedBackground)
     }
@@ -824,6 +847,190 @@ private struct CensusComposer: View {
                         dismiss()
                     }
                     .disabled(question.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Shared refusal pact card (aggregate counts only, a clock attached)
+
+/// The pact card: the refusal, its weekday, a live countdown while the circle
+/// is connected, a one-tap "I'm holding it today" check-in with an aggregate
+/// count only — and, when a pact day passes with nobody holding the line, the
+/// circle says so once. Nothing is named and nothing is persisted.
+private struct PactControlsView: View {
+    let message: CircleConnectionEngine.CircleLiveMessage
+    @ObservedObject var links: CircleConnectionEngine
+    let circleID: UUID
+    let isLive: Bool
+    let onCheckin: () -> Void
+
+    @State private var now = Date()
+    @State private var saidInSpirit = false
+
+    private let clock = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+
+    private var weekday: Int? { message.weekday }
+    private var weekdayName: String? {
+        guard let weekday else { return nil }
+        return Calendar.current.weekdaySymbols[(weekday - 1) % 7]
+    }
+    private var isPactDay: Bool {
+        guard let weekday else { return false }
+        return Calendar.current.isDateInToday(now) && Calendar.current.component(.weekday, from: now) == weekday
+    }
+    private var myCheckin: Bool {
+        guard let me = links.selfPeerID(for: circleID) else { return false }
+        guard let held = message.pactCheckins[me] else { return false }
+        return Calendar.current.isDateInToday(held)
+    }
+    private var todaysCheckins: Int {
+        message.pactCheckins.values.filter { Calendar.current.isDateInToday($0) }.count
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let weekdayName {
+                Label("Every \(weekdayName)", systemImage: "calendar")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+
+            if isLive, let weekday, !isPactDay, let next = links.nextPactOccurrence(weekday: weekday, now: now) {
+                Label {
+                    Text("Next: ") + Text(next, format: .dateTime.weekday().month().day().hour().minute())
+                } icon: {
+                    Image(systemName: "calendar.badge.clock")
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.indigo)
+            }
+
+            if isLive && isPactDay {
+                if let me = links.selfPeerID(for: circleID) {
+                    Button {
+                        onCheckin()
+                    } label: {
+                        Text(myCheckin ? "Holding the line" : "I'm holding it today")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(myCheckin ? Color.indigo : Color(.systemGray5))
+                            .foregroundStyle(myCheckin ? Color.white : Color.primary)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(myCheckin ? "You are holding the line today" : "Check in: I'm holding it today")
+                } else {
+                    Label("Connect the circle to hold the line.", systemImage: "wifi.slash")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 6) {
+                    Image(systemName: "hand.raised.fill")
+                        .font(.caption2.weight(.semibold))
+                    Text(todaysCheckins > 0
+                         ? "\(todaysCheckins) holding the line today. The line holds back."
+                         : "Nobody's holding the line yet today.")
+                        .font(.caption.weight(.semibold))
+                }
+                .foregroundStyle(todaysCheckins > 0 ? Color.indigo : Color.secondary)
+            } else if !isLive {
+                Text("The countdown runs while the circle is connected.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
+
+            if saidInSpirit {
+                Label("The pact held. In spirit.", systemImage: "moon.zzz")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+
+            Text("Hands only — the pact counts check-ins, never names.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .onAppear { observe() }
+        .onReceive(clock) { date in
+            now = date
+            observe()
+        }
+    }
+
+    /// When a pact day passes with zero check-ins, the circle says so — once.
+    private func observe() {
+        guard let weekday else { return }
+        links.observePact(
+            messageID: message.id,
+            weekday: weekday,
+            createdAt: message.sentAt,
+            checkins: message.pactCheckins
+        )
+        if links.pactHeldInSpirit(messageID: message.id) {
+            saidInSpirit = true
+        }
+    }
+}
+
+// MARK: - Pact composer
+
+private struct PactComposer: View {
+    var onSchedule: (String, Int) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var text = ""
+    @State private var weekday = 4 // Wednesday
+
+    private let starters: [(String, Int)] = [
+        ("No meetings Wednesday.", 4),
+        ("Log off at 5 on Fridays.", 6),
+        ("No Slack after 6 on Thursdays.", 5)
+    ]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("The refusal") {
+                    TextField("What the circle refuses, every week", text: $text, axis: .vertical)
+                        .lineLimit(1...3)
+                }
+                Section("Every") {
+                    Picker("Day of the week", selection: $weekday) {
+                        ForEach(1..<8, id: \.self) { day in
+                            Text(Calendar.current.weekdaySymbols[day - 1]).tag(day)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                }
+                Section("Starters") {
+                    ForEach(starters, id: \.0) { starter, day in
+                        Button(starter) {
+                            text = starter
+                            weekday = day
+                        }
+                    }
+                }
+                Section {
+                    Text("Live-only, like the chat: the pact lives while the circle does. The circle counts check-ins, never names. If a pact day passes with nobody holding the line, the circle says so — once, dryly.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Schedule a pact")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Schedule") {
+                        onSchedule(text, weekday)
+                        dismiss()
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
         }

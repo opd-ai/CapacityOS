@@ -759,7 +759,7 @@ final class CircleConnectionEngine: ObservableObject {
     /// nothing is written to disk, there is no archive, and when the session
     /// ends the room is empty again.
     struct CircleLiveMessage: Identifiable, Equatable {
-        enum Kind: String { case text, poll, decision, pledge, census }
+        enum Kind: String { case text, poll, decision, pledge, census, pact }
         enum Delivery: Equatable {
             case delivered(Int)
             case undelivered
@@ -773,6 +773,8 @@ final class CircleConnectionEngine: ObservableObject {
         let options: [String]
         var votes: [String: String] = [:]
         var confirms: Set<String> = []
+        var pactCheckins: [String: Date] = [:]
+        var weekday: Int? = nil
         let sentAt: Date
         var delivery: Delivery = .undelivered
     }
@@ -781,10 +783,11 @@ final class CircleConnectionEngine: ObservableObject {
     /// temporary labels the circle already knows, not directory data.
     private struct LivePayload: Codable {
         var id: UUID
-        var type: String // "text", "poll", "decision", "vote", "confirm", "pledge", "pledgeSign", "pledgeUnsign", "census"
+        var type: String // "text", "poll", "decision", "vote", "confirm", "pledge", "pledgeSign", "pledgeUnsign", "census", "pact", "pactCheck", "pactUncheck"
         var text: String?
         var options: [String]?
         var choice: String?
+        var weekday: Int?
         var senderName: String?
         var messageID: UUID?
     }
@@ -1003,6 +1006,78 @@ final class CircleConnectionEngine: ObservableObject {
         )
     }
 
+    // MARK: - Shared refusals with a clock (live-only, aggregate only)
+
+    /// Schedules a recurring shared refusal — 'No meetings Wednesday.' The
+    /// pact rides the same live connection as everything else in the room;
+    /// nothing about it is persisted beyond the session.
+    func sendPact(_ text: String, weekday: Int, circleID: UUID, senderName: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        let mine = CircleLiveMessage(
+            id: UUID(),
+            senderPeerID: selfPeerID(for: circleID) ?? "self",
+            senderName: senderName,
+            kind: .pact,
+            text: trimmed,
+            options: [],
+            weekday: weekday,
+            sentAt: Date()
+        )
+        deliver(
+            LivePayload(id: mine.id, type: "pact", text: trimmed, weekday: weekday, senderName: senderName),
+            mine: mine,
+            circleID: circleID
+        )
+    }
+
+    /// The one-tap "I'm holding it today" check-in. Tapping again un-holds.
+    /// Only aggregate counts are ever shown — no names, no attribution.
+    func togglePactCheckin(messageID: UUID, circleID: UUID) {
+        guard let me = selfPeerID(for: circleID) else { return }
+        var nowHolding = false
+        update(messageID, circleID: circleID) { message in
+            if let held = message.pactCheckins[me], Calendar.current.isDateInToday(held) {
+                message.pactCheckins.removeValue(forKey: me)
+                nowHolding = false
+            } else {
+                message.pactCheckins[me] = Date()
+                nowHolding = true
+            }
+        }
+        let payload = LivePayload(id: UUID(), type: nowHolding ? "pactCheck" : "pactUncheck", messageID: messageID)
+        guard let data = try? JSONEncoder().encode(payload) else { return }
+        sessions[circleID]?.broadcast(data)
+    }
+
+    /// The next occurrence of the pact's weekday, from the given moment.
+    /// Calendar arithmetic only — it stays on whatever device is looking.
+    func nextPactOccurrence(weekday: Int, now: Date = Date()) -> Date? {
+        var components = DateComponents()
+        components.weekday = weekday
+        return Calendar.current.nextDate(after: now, matching: components, matchingPolicy: .nextTime)
+    }
+
+    /// Watches a pact: when its day has fully passed with nobody holding the
+    /// line, the pact is marked once — the circle then says so, exactly once.
+    @Published private(set) var pactsHeldInSpirit: Set<UUID> = []
+
+    func observePact(messageID: UUID, weekday: Int, createdAt: Date, checkins: [String: Date]) {
+        guard !pactsHeldInSpirit.contains(messageID) else { return }
+        guard let day = nextPactOccurrence(weekday: weekday, now: createdAt),
+              let nextDay = nextPactOccurrence(weekday: weekday, now: day)
+        else { return }
+        guard Date() >= nextDay else { return }
+        let held = checkins.values.contains { $0 >= day && $0 < nextDay }
+        if !held {
+            pactsHeldInSpirit.insert(messageID)
+        }
+    }
+
+    func pactHeldInSpirit(messageID: UUID) -> Bool {
+        pactsHeldInSpirit.contains(messageID)
+    }
+
     // MARK: - Solidarity index (collective action only, never individuals)
 
     /// Collective actions noted during a circle's session that aren't in the feed:
@@ -1026,6 +1101,7 @@ final class CircleConnectionEngine: ObservableObject {
             case .pledge: actions += message.confirms.count
             case .census: actions += message.votes.count
             case .decision: actions += message.confirms.count
+            case .pact: actions += message.pactCheckins.count
             case .text, .poll: break
             }
         }
@@ -1093,6 +1169,26 @@ final class CircleConnectionEngine: ObservableObject {
                 ),
                 to: circleID
             )
+        case "pact":
+            append(
+                CircleLiveMessage(
+                    id: payload.id,
+                    senderPeerID: peerID,
+                    senderName: payload.senderName ?? "Someone",
+                    kind: .pact,
+                    text: payload.text ?? "",
+                    options: [],
+                    weekday: payload.weekday,
+                    sentAt: Date()
+                ),
+                to: circleID
+            )
+        case "pactCheck":
+            guard let id = payload.messageID else { return }
+            update(id, circleID: circleID) { $0.pactCheckins[peerID] = Date() }
+        case "pactUncheck":
+            guard let id = payload.messageID else { return }
+            update(id, circleID: circleID) { $0.pactCheckins.removeValue(forKey: peerID) }
         case "closed":
             // A member closed the circle. Session state dies here too.
             handleCircleClosed(circleID)
