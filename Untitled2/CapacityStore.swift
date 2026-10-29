@@ -665,6 +665,33 @@ final class CapacityStore: ObservableObject {
         return true
     }
 
+    /// Scan-to-join: a coworker scanned the invite QR in person and chose a
+    /// temporary display name. The token is validated and consumed, and the
+    /// new member is recorded as pending until an existing member approves them.
+    func joinCircle(circleID: UUID, token: String, displayName: String) -> CircleJoinOutcome {
+        let trimmed = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return .invalidToken }
+        guard let index = circles.firstIndex(where: { $0.id == circleID }) else { return .unknownCircle }
+        guard let invite = circles[index].activeInvite, invite.token == token else { return .invalidToken }
+        guard invite.isValid() else { return .expiredToken }
+        circles[index].activeInvite = nil
+        circles[index].members.append(CircleMember(displayName: trimmed, status: .pending))
+        circles[index].memberCount = circles[index].approvedMembers.count
+        save()
+        return .success
+    }
+
+    /// An existing member approves a pending one. Display names only — no
+    /// directory, no roles.
+    func approveMember(circleID: UUID, memberID: UUID) {
+        guard let index = circles.firstIndex(where: { $0.id == circleID }),
+              let memberIndex = circles[index].members.firstIndex(where: { $0.id == memberID })
+        else { return }
+        circles[index].members[memberIndex].status = .approved
+        circles[index].memberCount = circles[index].approvedMembers.count
+        save()
+    }
+
     // MARK: - Team achievements (earned by the team, never by individuals)
 
     func earnedAchievement(for type: AchievementType) -> EarnedAchievement? {

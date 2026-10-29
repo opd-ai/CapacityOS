@@ -6,6 +6,7 @@
 import SwiftUI
 import CryptoKit
 import CoreImage.CIFilterBuiltins
+import AVFoundation
 
 // MARK: - Cryptographic setup (generated entirely on-device)
 
@@ -33,6 +34,19 @@ struct CircleKeyPair: Codable, Hashable {
 
 // MARK: - Model
 
+/// Someone inside a circle, known only by a temporary display name.
+struct CircleMember: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var displayName: String
+    var status: Status = .pending
+    var joinedAt: Date = Date()
+
+    enum Status: String, Codable {
+        case pending
+        case approved
+    }
+}
+
 /// A small, team-owned circle. No employer accounts, no manager roles, no
 /// company directory — just people and their own devices.
 struct CircleSpace: Identifiable, Codable, Hashable {
@@ -41,16 +55,41 @@ struct CircleSpace: Identifiable, Codable, Hashable {
     /// The member's temporary display name inside this circle.
     var displayName: String
     var createdAt: Date = Date()
-    /// Live member count. Circles start with exactly one member: you.
+    /// Approved member count. Circles start with exactly one member: you.
     var memberCount: Int = 1
     var keyPair: CircleKeyPair
     /// The circle's one live invite. Issuing a new one consumes the old.
     var activeInvite: CircleInvite?
+    /// Everyone inside the circle. New joiners stay pending until an
+    /// existing member approves them.
+    var members: [CircleMember]
 
     init(name: String, displayName: String) {
         self.name = name
         self.displayName = displayName
         self.keyPair = CircleKeyPair()
+        self.members = [CircleMember(displayName: displayName, status: .approved)]
+    }
+
+    var approvedMembers: [CircleMember] { members.filter { $0.status == .approved } }
+    var pendingMembers: [CircleMember] { members.filter { $0.status == .pending } }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, displayName, createdAt, memberCount, keyPair, activeInvite, members
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        displayName = try c.decode(String.self, forKey: .displayName)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        memberCount = try c.decodeIfPresent(Int.self, forKey: .memberCount) ?? 1
+        keyPair = try c.decode(CircleKeyPair.self, forKey: .keyPair)
+        activeInvite = try c.decodeIfPresent(CircleInvite.self, forKey: .activeInvite)
+        // Circles created before members were tracked carry just their founder.
+        members = try c.decodeIfPresent([CircleMember].self, forKey: .members)
+            ?? [CircleMember(displayName: displayName, status: .approved)]
     }
 }
 
@@ -91,7 +130,7 @@ struct CircleInvite: Codable, Hashable {
 
     /// The QR payload: only the expiring token and the circle's public key.
     func payload(publicKeyData: Data) -> String {
-        let envelope = InvitePayloadEnvelope(
+        let envelope = InvitePayload(
             token: token,
             circleID: circleID,
             publicKey: publicKeyData.base64EncodedString(),
@@ -104,13 +143,30 @@ struct CircleInvite: Codable, Hashable {
         else { return "" }
         return string
     }
+}
 
-    private struct InvitePayloadEnvelope: Codable {
-        let token: String
-        let circleID: UUID
-        let publicKey: String
-        let expiresAt: Date
+/// What a scanned QR code decodes to: only the expiring invite token and the
+/// circle's public cryptographic setup — never names, employer details, or
+/// message history.
+struct InvitePayload: Codable {
+    let token: String
+    let circleID: UUID
+    let publicKey: String
+    let expiresAt: Date
+
+    static func parse(_ string: String) -> InvitePayload? {
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        return try? decoder.decode(InvitePayload.self, from: Data(string.utf8))
     }
+}
+
+/// How a scan-to-join attempt ended.
+enum CircleJoinOutcome {
+    case success
+    case unknownCircle
+    case invalidToken
+    case expiredToken
 }
 
 // MARK: - QR rendering (on-device, Core Image)
@@ -130,6 +186,7 @@ private func qrCodeImage(for string: String) -> UIImage? {
 struct CirclesHomeView: View {
     @ObservedObject var store: CapacityStore
     @State private var showCreate = false
+    @State private var showScanner = false
 
     var body: some View {
         NavigationStack {
@@ -147,6 +204,7 @@ struct CirclesHomeView: View {
                         }                    }
 
                     createButton
+                    scanButton
                 }
                 .padding(.horizontal)
                 .padding(.bottom, 24)
@@ -156,6 +214,9 @@ struct CirclesHomeView: View {
             .navigationBarTitleDisplayMode(.inline)
             .sheet(isPresented: $showCreate) {
                 CreateCircleView(store: store)
+            }
+            .fullScreenCover(isPresented: $showScanner) {
+                InviteScannerView(store: store)
             }
         }
     }
@@ -212,6 +273,20 @@ struct CirclesHomeView: View {
         }
         .padding(.top, 4)
     }
+
+    private var scanButton: some View {
+        Button {
+            showScanner = true
+        } label: {
+            Label("Scan an invite to join", systemImage: "qrcode.viewfinder")
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 11)
+                .background(Color.indigo.opacity(0.12))
+                .foregroundStyle(.indigo)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+        }
+    }
 }
 
 // MARK: - Circle card
@@ -255,6 +330,8 @@ private struct CircleCard: View {
             }
             .buttonStyle(.plain)
 
+            memberList
+
             VStack(alignment: .leading, spacing: 4) {
                 Text("You appear as “\(circle.displayName)”")
                     .font(.caption)
@@ -286,6 +363,56 @@ private struct CircleCard: View {
         circle.memberCount == 1
             ? "1 member — just you, for now"
             : "\(circle.memberCount) members"
+    }
+
+    private var memberList: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Members")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+
+            ForEach(circle.members) { member in
+                HStack(spacing: 10) {
+                    Image(systemName: member.status == .approved ? "person.fill" : "person.fill.questionmark")
+                        .font(.caption)
+                        .foregroundStyle(member.status == .approved ? .indigo : .secondary)
+                        .frame(width: 24, height: 24)
+                        .background((member.status == .approved ? Color.indigo : Color.secondary).opacity(0.12))
+                        .clipShape(Circle())
+
+                    Text(member.displayName)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+
+                    Spacer()
+
+                    if member.status == .pending {
+                        Button {
+                            store.approveMember(circleID: circle.id, memberID: member.id)
+                        } label: {
+                            Text("Approve")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.indigo)
+                                .foregroundStyle(.white)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                if member.status == .pending {
+                    Text("Waiting for an existing member to approve them.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .padding(.leading, 34)
+                }
+            }
+
+            Text("Display names only. A circle has no directory and no roles.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
     }
 
     private var inviteButtonTitle: String {
@@ -501,5 +628,352 @@ private struct CreateCircleView: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+}
+
+// MARK: - Scan-to-join (camera used only for reading invite codes)
+
+/// Owns the capture session for scanning a circle's invite QR in person.
+final class InviteScannerModel: NSObject, ObservableObject, AVCaptureMetadataOutputObjectsDelegate {
+    let session = AVCaptureSession()
+    @Published var scannedPayload: String?
+    @Published var accessDenied = false
+
+    private let metadataOutput = AVCaptureMetadataOutput()
+    private let sessionQueue = DispatchQueue(label: "circleinvite.scanner")
+    private var isConfigured = false
+
+    func start() {
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized:
+            configureAndStart()
+        case .notDetermined:
+            AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                DispatchQueue.main.async {
+                    guard granted else {
+                        self?.accessDenied = true
+                        return
+                    }
+                    self?.configureAndStart()
+                }
+            }
+        default:
+            accessDenied = true
+        }
+    }
+
+    func stop() {
+        sessionQueue.async { [weak self] in
+            self?.session.stopRunning()
+        }
+    }
+
+    private func configureAndStart() {
+        sessionQueue.async { [weak self] in
+            guard let self, !self.isConfigured else { return }
+            self.isConfigured = true
+            guard let device = AVCaptureDevice.default(for: .video),
+                  let input = try? AVCaptureDeviceInput(device: device)
+            else {
+                DispatchQueue.main.async { self.accessDenied = true }
+                return
+            }
+            self.session.beginConfiguration()
+            if self.session.canAddInput(input) { self.session.addInput(input) }
+            if self.session.canAddOutput(self.metadataOutput) {
+                self.session.addOutput(self.metadataOutput)
+                self.metadataOutput.setMetadataObjectsDelegate(self, queue: .main)
+                self.metadataOutput.metadataObjectTypes = [.qr]
+            }
+            self.session.commitConfiguration()
+            self.session.startRunning()
+        }
+    }
+
+    func metadataOutput(
+        _ output: AVCaptureMetadataOutput,
+        didOutput metadataObjects: [AVMetadataObject],
+        from connection: AVCaptureConnection
+    ) {
+        guard scannedPayload == nil,
+              let object = metadataObjects.compactMap({ $0 as? AVMetadataMachineReadableCodeObject }).first(where: { $0.type == .qr }),
+              let value = object.stringValue
+        else { return }
+        scannedPayload = value
+        stop()
+    }
+}
+
+private struct InviteScannerPreview: UIViewRepresentable {
+    let model: InviteScannerModel
+
+    final class PreviewUIView: UIView {
+        override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+        var previewLayer: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            previewLayer.frame = bounds
+        }
+    }
+
+    func makeUIView(context: Context) -> PreviewUIView {
+        let view = PreviewUIView()
+        view.previewLayer.session = model.session
+        view.previewLayer.videoGravity = .resizeAspectFill
+        view.backgroundColor = .black
+        return view
+    }
+
+    func updateUIView(_ uiView: PreviewUIView, context: Context) {}
+}
+
+private struct InviteScannerView: View {
+    @ObservedObject var store: CapacityStore
+    @StateObject private var model = InviteScannerModel()
+    @State private var scanned: ScannedInvite?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            InviteScannerPreview(model: model)
+                .ignoresSafeArea()
+
+            if model.accessDenied {
+                deniedCard
+            } else {
+                overlay
+            }
+        }
+        .sheet(item: $scanned) { scanned in
+            JoinCircleView(store: store, payloadString: scanned.payload) { joined in
+                self.scanned = nil
+                if joined {
+                    dismiss()
+                } else {
+                    model.scannedPayload = nil
+                    model.start()
+                }
+            }
+        }
+        .onChange(of: model.scannedPayload) { _, newValue in
+            guard let payload = newValue else { return }
+            scanned = ScannedInvite(payload: payload)
+        }
+        .onAppear { model.start() }
+        .onDisappear { model.stop() }
+    }
+
+    private var overlay: some View {
+        VStack(spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Scan the invite")
+                        .font(.headline)
+                        .foregroundStyle(.white)
+                    Text("Point the camera at a circle's invite QR.")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.8))
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+            }
+            .padding(20)
+            .background(
+                LinearGradient(colors: [.black.opacity(0.7), .clear], startPoint: .top, endPoint: .bottom)
+                    .ignoresSafeArea(edges: .top)
+            )
+
+            Spacer()
+
+            RoundedRectangle(cornerRadius: 24)
+                .stroke(Color.white, lineWidth: 2)
+                .frame(width: 250, height: 250)
+
+            Spacer()
+
+            Text("The camera is used only for scanning invite codes.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.75))
+                .padding(.bottom, 32)
+        }
+        .ignoresSafeArea(edges: .bottom)
+    }
+
+    private var deniedCard: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "video.slash")
+                .font(.title)
+                .foregroundStyle(.white.opacity(0.8))
+            Text("Camera access is off.")
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.white)
+            Text("Scanning an invite happens in person. Turn camera access on in Settings — it's used only for reading invite codes.")
+                .font(.caption)
+                .foregroundStyle(.white.opacity(0.7))
+                .multilineTextAlignment(.center)
+            Button {
+                if let url = URL(string: UIApplication.openSettingsURLString) {
+                    UIApplication.shared.open(url)
+                }
+            } label: {
+                Text("Open Settings")
+                    .font(.caption.weight(.semibold))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.2))
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+            }
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.black)
+        .ignoresSafeArea()
+    }
+}
+
+/// A scanned payload as an Identifiable, so it can drive a sheet.
+private struct ScannedInvite: Identifiable {
+    let id = UUID()
+    let payload: String
+}
+
+private struct JoinCircleView: View {
+    @ObservedObject var store: CapacityStore
+    let payloadString: String
+    let onCompletion: (Bool) -> Void
+
+    @State private var displayName = ""
+    @State private var outcome: CircleJoinOutcome?
+    @State private var attemptedToken: String?
+    @Environment(\.dismiss) private var dismiss
+
+    private var payload: InvitePayload? { InvitePayload.parse(payloadString) }
+
+    private var circle: CircleSpace? {
+        guard let payload else { return nil }
+        return store.circles.first { $0.id == payload.circleID }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if payload == nil {
+                    Section {
+                        Label("That wasn't a circle invite.", systemImage: "qrcode.slash")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    } footer: {
+                        Text("Circle invites carry only a token and a public key. Whatever this was, it wasn't one.")
+                    }
+                } else if circle == nil {
+                    Section {
+                        Label("This circle isn't on this device yet.", systemImage: "circle.dashed")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    } footer: {
+                        Text("The invite is real, but this device can't see the circle yet. Device-to-device connections arrive next — the invite expires before that matters.")
+                    }
+                } else if outcome == .success {
+                    Section {
+                        VStack(spacing: 8) {
+                            Image(systemName: "person.crop.circle.badge.checkmark")
+                                .font(.title2)
+                                .foregroundStyle(.indigo)
+                            Text("You're in — pending.")
+                                .font(.subheadline.weight(.semibold))
+                            Text("You appear as “\(trimmedDisplayName)”. An existing member has to approve you before you're on the member list proper.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                    }
+                } else if let circle {
+                    joinForm(circle)
+                }
+
+                Section {
+                    Button {
+                        outcome == .success ? onCompletion(true) : join()
+                    } label: {
+                        Text(outcome == .success ? "Done" : "Ask to join")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                    }
+                    .disabled(!canProceed)
+                    .listRowBackground(Color.indigo)
+                    .tint(.white)
+                } footer: {
+                    if outcome == .invalidToken {
+                        Text("That token is spent or fake. Ask for a fresh invite.")
+                    } else if outcome == .expiredToken {
+                        Text("This invite expired. Ask for a fresh one — they only live for 15 minutes.")
+                    }
+                }
+            }
+            .navigationTitle("Join Circle")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { onCompletion(false) }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private var trimmedDisplayName: String {
+        displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canProceed: Bool {
+        if outcome == .success { return true }
+        guard circle != nil else { return false }
+        return !trimmedDisplayName.isEmpty
+    }
+
+    private func joinForm(_ circle: CircleSpace) -> some View {
+        Group {
+            Section {
+                HStack(spacing: 10) {
+                    Image(systemName: "key.fill")
+                        .font(.caption)
+                        .foregroundStyle(.indigo)
+                        .frame(width: 28, height: 28)
+                        .background(Color.indigo.opacity(0.12))
+                        .clipShape(Circle())
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(circle.name)
+                            .font(.subheadline.weight(.semibold))
+                        Text("Key fingerprint \(circle.keyPair.fingerprint)")
+                            .font(.caption2.monospaced())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } header: {
+                Text("You're joining")
+            }
+
+            Section {
+                TextField("e.g. Assigned-Tasks-Only Era", text: $displayName)
+            } header: {
+                Text("Your display name")
+            } footer: {
+                Text("A temporary display name only. No real names or employer details — they're not collected here, and they're not wanted.")
+            }
+        }
+    }
+
+    private func join() {
+        guard let payload else { return }
+        outcome = store.joinCircle(
+            circleID: payload.circleID,
+            token: payload.token,
+            displayName: displayName
+        )
     }
 }
