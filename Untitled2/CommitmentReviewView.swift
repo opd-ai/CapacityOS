@@ -14,6 +14,7 @@ struct CommitmentReviewView: View {
     @State private var deferWeeks = 1
     @State private var newHours = 0.0
     @State private var showDeScope = false
+    @State private var showEdit = false
 
     private var commitment: Commitment? {
         store.commitments.first { $0.id == commitmentID }
@@ -44,6 +45,22 @@ struct CommitmentReviewView: View {
         }
         .navigationTitle("Commitment Review")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            // Only active commitments can be edited — resolved ones are
+            // history, and the team decided them.
+            if commitment?.resolution == nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showEdit = true
+                    } label: {
+                        Label("Edit", systemImage: "pencil")
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $showEdit) {
+            AddCommitmentView(store: store, editingCommitmentID: commitmentID)
+        }
     }
 
     // MARK: - Details

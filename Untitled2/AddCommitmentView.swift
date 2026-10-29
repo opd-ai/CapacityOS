@@ -7,6 +7,8 @@ import SwiftUI
 
 struct AddCommitmentView: View {
     @ObservedObject var store: CapacityStore
+    /// When set, the sheet edits an existing active commitment instead of adding one.
+    var editingCommitmentID: UUID? = nil
     @Environment(\.dismiss) private var dismiss
 
     @State private var title = ""
@@ -19,6 +21,14 @@ struct AddCommitmentView: View {
     @State private var outcome = ""
     @State private var notDoingMatch: NotDoingEntry?
     @State private var showTemplateSaved = false
+    @State private var didPrefill = false
+
+    private var isEditing: Bool { editingCommitmentID != nil }
+
+    private var editingCommitment: Commitment? {
+        guard let id = editingCommitmentID else { return nil }
+        return store.commitments.first { $0.id == id }
+    }
 
     private var canSave: Bool {
         !title.trimmingCharacters(in: .whitespaces).isEmpty && hours > 0
@@ -31,7 +41,7 @@ struct AddCommitmentView: View {
     var body: some View {
         NavigationStack {
             Form {
-                if !store.templates.isEmpty {
+                if !store.templates.isEmpty && !isEditing {
                     Section {
                         Menu {
                             ForEach(store.templates) { template in
@@ -135,27 +145,29 @@ struct AddCommitmentView: View {
                         .frame(maxWidth: .infinity)
                 }
             }
-            .navigationTitle("New Commitment")
+            .navigationTitle(isEditing ? "Edit Commitment" : "New Commitment")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button {
-                            saveAsTemplate()
+                if !isEditing {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button {
+                                saveAsTemplate()
+                            } label: {
+                                Label("Save as template", systemImage: "bookmark.plus")
+                            }
                         } label: {
-                            Label("Save as template", systemImage: "bookmark.plus")
+                            Image(systemName: "ellipsis.circle")
                         }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+                        .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .accessibilityLabel("More actions")
                     }
-                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-                    .accessibilityLabel("More actions")
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Add") {
+                    Button(isEditing ? "Save" : "Add") {
                         save()
                     }
                     .disabled(!canSave || (useNewProject && newProjectName.trimmingCharacters(in: .whitespaces).isEmpty))
@@ -169,9 +181,32 @@ struct AddCommitmentView: View {
         }
         .presentationDetents([.large])
         .onAppear {
-            project = store.projectNames.first ?? ""
-            useNewProject = project.isEmpty
-            ownerID = store.members.first?.id
+            guard !didPrefill else { return }
+            didPrefill = true
+
+            if let commitment = editingCommitment {
+                // Edit mode: the sheet opens pre-filled with what's on the board.
+                title = commitment.title
+                hours = commitment.estimatedHours
+                dueDate = commitment.dueDate
+                outcome = commitment.outcome
+                ownerID = commitment.ownerID
+
+                if let existing = store.projectNames.first(where: {
+                    $0.caseInsensitiveCompare(commitment.project) == .orderedSame
+                }) {
+                    project = existing
+                    useNewProject = false
+                } else {
+                    useNewProject = true
+                    newProjectName = commitment.project
+                }
+            } else {
+                project = store.projectNames.first ?? ""
+                useNewProject = project.isEmpty
+                ownerID = store.members.first?.id
+            }
+
             notDoingMatch = store.notDoingWarning(for: title)
         }
         .onChange(of: title) { _, newValue in
@@ -205,8 +240,9 @@ struct AddCommitmentView: View {
     }
 
     private func save() {
-        store.addCommitment(
-            Commitment(
+        if let commitment = editingCommitment {
+            store.updateCommitment(
+                commitment.id,
                 title: title,
                 project: resolvedProject,
                 ownerID: ownerID,
@@ -214,7 +250,18 @@ struct AddCommitmentView: View {
                 dueDate: dueDate,
                 outcome: outcome
             )
-        )
+        } else {
+            store.addCommitment(
+                Commitment(
+                    title: title,
+                    project: resolvedProject,
+                    ownerID: ownerID,
+                    estimatedHours: hours,
+                    dueDate: dueDate,
+                    outcome: outcome
+                )
+            )
+        }
         dismiss()
     }
 

@@ -503,6 +503,35 @@ final class CapacityStore: ObservableObject {
 
     // MARK: - Flags & team decisions
 
+    /// Edits an active, unresolved commitment. The board recalculates live
+    /// and the edit is stamped so iCloud sync keeps the newest version.
+    /// Resolved commitments are history — the team decided them, and they stay.
+    func updateCommitment(
+        _ id: UUID,
+        title: String,
+        project: String,
+        ownerID: UUID?,
+        estimatedHours: Double,
+        dueDate: Date,
+        outcome: String
+    ) {
+        guard let index = commitments.firstIndex(where: { $0.id == id }),
+              commitments[index].resolution == nil else { return }
+
+        var updated = commitments[index]
+        updated.title = title
+        updated.project = project.isEmpty ? "Unassigned" : project
+        updated.ownerID = ownerID
+        updated.estimatedHours = max(0.5, estimatedHours)
+        updated.dueDate = dueDate
+        updated.outcome = outcome
+        updated.updatedAt = Date()
+        commitments[index] = updated
+
+        DeadlineReminderScheduler.shared.refresh(activeCommitments)
+        save()
+    }
+
     func toggleFlag(commitmentID: UUID, isEstimate: Bool) {
         guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
         if isEstimate {
