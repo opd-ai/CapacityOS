@@ -8,6 +8,35 @@ import SwiftUI
 struct ResolutionLogView: View {
     @ObservedObject var store: CapacityStore
 
+    // MARK: - Search & filters
+
+    private enum DecisionFilter: String, CaseIterable {
+        case all = "All"
+        case dropped = "Dropped"
+        case deferred = "Deferred"
+        case reduced = "Reduced"
+
+        var resolutionType: ResolutionType? {
+            switch self {
+            case .all: return nil
+            case .dropped: return .dropped
+            case .deferred: return .deferred
+            case .reduced: return .reduced
+            }
+        }
+    }
+
+    private struct WeekOption: Identifiable {
+        let date: Date? // nil = all weeks
+        let title: String
+
+        var id: Date { date ?? .distantPast }
+    }
+
+    @State private var searchText = ""
+    @State private var decisionFilter: DecisionFilter = .all
+    @State private var weekFilter: Date? = nil
+
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -19,6 +48,12 @@ struct ResolutionLogView: View {
                 .padding(.bottom, 24)
             }
             .background(Color(.systemGroupedBackground))
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "Task, project, or member"
+            )
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle("Resolution Log")
             .navigationBarTitleDisplayMode(.inline)
         }
@@ -77,21 +112,109 @@ struct ResolutionLogView: View {
         .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
     }
 
+    // MARK: - Filtering
+
+    private var isFiltering: Bool {
+        !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || decisionFilter != .all
+            || weekFilter != nil
+    }
+
+    /// Search text (task title, project, or member name) combined with the active
+    /// decision-type and week filters. The chronological order never changes.
+    private var filteredLog: [Commitment] {
+        store.resolvedCommitments.filter { commitment in
+            guard let resolution = commitment.resolution else { return false }
+            if let type = decisionFilter.resolutionType, resolution.type != type {
+                return false
+            }
+            if let week = weekFilter, WeekClock.weekStart(from: resolution.decidedAt) != week {
+                return false
+            }
+            let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !query.isEmpty {
+                let member = store.member(for: commitment.ownerID)?.name ?? ""
+                let haystack = "\(commitment.title) \(commitment.project) \(member)"
+                if !haystack.localizedStandardContains(query) {
+                    return false
+                }
+            }
+            return true
+        }
+    }
+
+    private var weekOptions: [WeekOption] {
+        let weeks = Set(store.resolvedCommitments.compactMap { commitment in
+            commitment.resolution.map { WeekClock.weekStart(from: $0.decidedAt) }
+        })
+
+        var options = [WeekOption(date: nil, title: "All weeks")]
+        for week in weeks.sorted(by: >) {
+            let title = week == WeekClock.weekStart()
+                ? "This week"
+                : "Week of \(week.formatted(.dateTime.month().day()))"
+            options.append(WeekOption(date: week, title: title))
+        }
+        return options
+    }
+
+    /// Says exactly what was searched for and found nothing.
+    private var noMatchesDescription: String {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !query.isEmpty {
+            return "No matches for “\(query)” in the log."
+        }
+        let type = decisionFilter == .all ? nil : decisionFilter.rawValue.lowercased()
+        let week = weekFilter.map {
+            $0 == WeekClock.weekStart()
+                ? "this week"
+                : "the week of \($0.formatted(.dateTime.month().day()))"
+        }
+        switch (type, week) {
+        case let (type?, week?):
+            return "No \(type) decisions for \(week)."
+        case let (type?, nil):
+            return "No \(type) decisions in the log."
+        case let (nil, week?):
+            return "No decisions for \(week)."
+        default:
+            return "No decisions match the current filters."
+        }
+    }
+
+    private func clearFilters() {
+        searchText = ""
+        decisionFilter = .all
+        weekFilter = nil
+    }
+
     // MARK: - Log
 
     private var logSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Team Decisions")
-                .font(.title3.weight(.semibold))
-                .padding(.leading, 4)
+            HStack {
+                Text("Team Decisions")
+                    .font(.title3.weight(.semibold))
+                if isFiltering {
+                    Text("\(filteredLog.count) of \(store.resolvedCommitments.count)")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            .padding(.leading, 4)
+
+            filterChips
 
             if store.resolvedCommitments.isEmpty {
                 EmptyLogCard()
+            } else if filteredLog.isEmpty {
+                NoMatchesCard(description: noMatchesDescription, onClear: clearFilters)
             } else {
                 VStack(spacing: 0) {
-                    ForEach(Array(store.resolvedCommitments.enumerated()), id: \.element.id) { index, commitment in
+                    ForEach(Array(filteredLog.enumerated()), id: \.element.id) { index, commitment in
                         LogEntryRow(store: store, commitment: commitment)
-                        if index < store.resolvedCommitments.count - 1 {
+                        if index < filteredLog.count - 1 {
                             Divider().padding(.leading, 58)
                         }
                     }
@@ -107,6 +230,62 @@ struct ResolutionLogView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.leading, 4)
         }
+    }
+
+    private var filterChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(DecisionFilter.allCases, id: \.self) { filter in
+                    FilterChip(title: filter.rawValue, isSelected: decisionFilter == filter) {
+                        decisionFilter = filter
+                    }
+                }
+
+                Divider()
+                    .frame(height: 16)
+                    .padding(.horizontal, 2)
+
+                ForEach(weekOptions) { option in
+                    FilterChip(title: option.title, isSelected: weekFilter == option.date) {
+                        weekFilter = option.date
+                    }
+                }
+
+                if isFiltering {
+                    Divider()
+                        .frame(height: 16)
+                        .padding(.horizontal, 2)
+
+                    FilterChip(title: "Clear filters", isSelected: false) {
+                        clearFilters()
+                    }
+                }
+            }
+            .padding(.vertical, 2)
+        }
+        .animation(.easeOut(duration: 0.15), value: decisionFilter)
+        .animation(.easeOut(duration: 0.15), value: weekFilter)
+    }
+}
+
+// MARK: - Filter chip
+
+private struct FilterChip: View {
+    let title: String
+    let isSelected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(isSelected ? Color.indigo : Color(.tertiarySystemFill)))
+                .foregroundStyle(isSelected ? .white : .secondary)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(isSelected ? "\(title), selected" : title)
     }
 }
 
@@ -224,7 +403,7 @@ private struct LogEntryRow: View {
     }
 }
 
-// MARK: - Empty state
+// MARK: - Empty states
 
 private struct EmptyLogCard: View {
     var body: some View {
@@ -238,6 +417,32 @@ private struct EmptyLogCard: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 32)
+        .padding(.horizontal, 16)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+private struct NoMatchesCard: View {
+    let description: String
+    let onClear: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+            Text(description)
+                .font(.subheadline.weight(.medium))
+                .multilineTextAlignment(.center)
+            Button(action: onClear) {
+                Label("Clear filters", systemImage: "xmark.circle")
+                    .font(.caption.weight(.semibold))
+            }
+            .buttonStyle(.bordered)
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 32)
