@@ -159,6 +159,37 @@ struct ClarificationQuestion: Identifiable, Codable, Hashable {
     }
 }
 
+/// 'Never pass on your skill; the work must live in one head': a tag marking
+/// the commitments only specific members know how to execute. One capable name
+/// is a single point of knowledge; adding a second clears the fragility.
+struct SoleKnowledgeTag: Codable, Hashable {
+    /// The members who can execute the work. One is fragile; two or more is knowledge, shared.
+    var capableMemberIDs: [UUID] = []
+    /// The handover note the Knowledge Map keeps suggesting.
+    var handoverNote: String?
+    var taggedAt: Date = Date()
+
+    private enum CodingKeys: String, CodingKey {
+        case capableMemberIDs, handoverNote, taggedAt
+    }
+
+    init(capableMemberIDs: [UUID] = [], handoverNote: String? = nil, taggedAt: Date = Date()) {
+        self.capableMemberIDs = capableMemberIDs
+        self.handoverNote = handoverNote
+        self.taggedAt = taggedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        capableMemberIDs = try c.decodeIfPresent([UUID].self, forKey: .capableMemberIDs) ?? []
+        handoverNote = try c.decodeIfPresent(String.self, forKey: .handoverNote)
+        taggedAt = try c.decodeIfPresent(Date.self, forKey: .taggedAt) ?? Date()
+    }
+
+    /// Exactly one head holds this skill. The board badges it; the map flags it.
+    var isSinglePointOfKnowledge: Bool { capableMemberIDs.count == 1 }
+}
+
 struct Commitment: Identifiable, Codable, Hashable {
     var id = UUID()
     var title: String
@@ -183,6 +214,9 @@ struct Commitment: Identifiable, Codable, Hashable {
     /// When the commitment's 48-hour deliberation window ends. Set when the
     /// commitment enters the board; nil for commitments added before the window existed.
     var deliberationEndsAt: Date?
+    /// The 'never pass on your skill' tag: who alone knows how to execute this,
+    /// plus the optional handover note the Knowledge Map keeps suggesting.
+    var soleKnowledgeTag: SoleKnowledgeTag?
 
     /// Work that was never defined gets 48 hours in which it can be declined
     /// cost-free — it does not count toward the debt until the window lapses.
@@ -191,7 +225,7 @@ struct Commitment: Identifiable, Codable, Hashable {
     private enum CodingKeys: String, CodingKey {
         case id, title, project, ownerID, estimatedHours, dueDate, outcome
         case createdAt, updatedAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
-        case channelOfRecord, clarifications, deliberationEndsAt
+        case channelOfRecord, clarifications, deliberationEndsAt, soleKnowledgeTag
     }
 
     init(
@@ -210,7 +244,8 @@ struct Commitment: Identifiable, Codable, Hashable {
         deadlineReminder: DeadlineReminderSettings? = nil,
         channelOfRecord: ChannelOfRecord? = nil,
         clarifications: [ClarificationQuestion] = [],
-        deliberationEndsAt: Date? = nil
+        deliberationEndsAt: Date? = nil,
+        soleKnowledgeTag: SoleKnowledgeTag? = nil
     ) {
         self.id = id
         self.title = title
@@ -228,6 +263,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         self.channelOfRecord = channelOfRecord
         self.clarifications = clarifications
         self.deliberationEndsAt = deliberationEndsAt
+        self.soleKnowledgeTag = soleKnowledgeTag
     }
 
     init(from decoder: Decoder) throws {
@@ -248,6 +284,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         channelOfRecord = try c.decodeIfPresent(ChannelOfRecord.self, forKey: .channelOfRecord)
         clarifications = try c.decodeIfPresent([ClarificationQuestion].self, forKey: .clarifications) ?? []
         deliberationEndsAt = try c.decodeIfPresent(Date.self, forKey: .deliberationEndsAt)
+        soleKnowledgeTag = try c.decodeIfPresent(SoleKnowledgeTag.self, forKey: .soleKnowledgeTag)
     }
 
     /// Questions still waiting for an answer — the commitment is Pending clarification.
@@ -257,6 +294,12 @@ struct Commitment: Identifiable, Codable, Hashable {
 
     /// Any open clarifying question keeps the row asking, in a lighter tone.
     var hasOpenClarification: Bool { !openClarifications.isEmpty }
+
+    /// Work that lives in exactly one head: tagged, with only one capable name.
+    /// The board badges it; the Knowledge Map lists it as a fragile dependency.
+    var isSinglePointOfKnowledge: Bool {
+        soleKnowledgeTag?.isSinglePointOfKnowledge == true
+    }
 
     /// True while the commitment is inside its 48-hour deliberation window —
     /// on the board, but not yet in the arithmetic.
@@ -697,6 +740,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
     case notDoingEntries
     case agreementsHeld
     case clarificationsRequested
+    case knowledgeShared
 
     var id: String { rawValue }
 
@@ -706,6 +750,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
         case .notDoingEntries: return "Not-doing entries"
         case .agreementsHeld: return "Agreements held"
         case .clarificationsRequested: return "Clarifications requested"
+        case .knowledgeShared: return "Knowledge shared"
         }
     }
 
@@ -715,6 +760,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
         case .notDoingEntries: return "Work on the team's not-doing list."
         case .agreementsHeld: return "Agreements checked 'held' this week."
         case .clarificationsRequested: return "Clarifying questions logged before touching the work."
+        case .knowledgeShared: return "Single points of knowledge cleared by adding a second capable name."
         }
     }
 
@@ -724,6 +770,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
         case .notDoingEntries: return "list.slash"
         case .agreementsHeld: return "handshake"
         case .clarificationsRequested: return "questionmark.bubble"
+        case .knowledgeShared: return "person.2"
         }
     }
 }

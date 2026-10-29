@@ -19,6 +19,9 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var customMetrics: [FakeMetric] = []
     @Published private(set) var templates: [CommitmentTemplate] = []
     @Published private(set) var circles: [CircleSpace] = []
+    /// Single points of knowledge cleared by adding a second capable name —
+    /// a team-level counter that feeds the fake metrics. Device-local.
+    @Published private(set) var knowledgeSharedCount: Int = 0
     @Published private(set) var isSetUp: Bool = false
     /// True when iOS denied notification permission — reminders are on but can't arrive.
     @Published var notificationsDenied: Bool = false
