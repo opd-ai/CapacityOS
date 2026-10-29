@@ -18,6 +18,7 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var agreements: [Agreement] = []
     @Published private(set) var customMetrics: [FakeMetric] = []
     @Published private(set) var templates: [CommitmentTemplate] = []
+    @Published private(set) var circles: [CircleSpace] = []
     @Published private(set) var isSetUp: Bool = false
     /// True when iOS denied notification permission — reminders are on but can't arrive.
     @Published var notificationsDenied: Bool = false
@@ -35,8 +36,9 @@ final class CapacityStore: ObservableObject {
         var agreements: [Agreement]?
         var customMetrics: [FakeMetric]?
         var templates: [CommitmentTemplate]?
+        var circles: [CircleSpace]?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate]) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric], templates: [CommitmentTemplate], circles: [CircleSpace]) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
@@ -49,6 +51,7 @@ final class CapacityStore: ObservableObject {
             self.agreements = agreements
             self.customMetrics = customMetrics
             self.templates = templates
+            self.circles = circles
         }
 
         init(from decoder: Decoder) throws {
@@ -65,6 +68,7 @@ final class CapacityStore: ObservableObject {
             agreements = try c.decodeIfPresent([Agreement].self, forKey: .agreements) ?? []
             customMetrics = try c.decodeIfPresent([FakeMetric].self, forKey: .customMetrics) ?? []
             templates = try c.decodeIfPresent([CommitmentTemplate].self, forKey: .templates) ?? []
+            circles = try c.decodeIfPresent([CircleSpace].self, forKey: .circles) ?? []
         }
     }
 
@@ -84,6 +88,7 @@ final class CapacityStore: ObservableObject {
             agreements = saved.agreements ?? []
             customMetrics = saved.customMetrics ?? []
             templates = saved.templates ?? []
+            circles = saved.circles ?? []
             isSetUp = saved.isSetUp
         }
         refreshWeekSnapshot()
@@ -625,6 +630,19 @@ final class CapacityStore: ObservableObject {
         save()
     }
 
+    // MARK: - Circles (team-owned identity, keys generated on-device)
+
+    /// Creates a circle with a temporary display name and a locally generated
+    /// keypair. The private key never leaves this device; only public key
+    /// material is ever shareable.
+    func createCircle(name: String, displayName: String) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedDisplayName = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, !trimmedDisplayName.isEmpty else { return }
+        circles.append(CircleSpace(name: trimmedName, displayName: trimmedDisplayName))
+        save()
+    }
+
     // MARK: - Team achievements (earned by the team, never by individuals)
 
     func earnedAchievement(for type: AchievementType) -> EarnedAchievement? {
@@ -679,7 +697,8 @@ final class CapacityStore: ObservableObject {
             invisibleWorkEntries: invisibleWorkEntries,
             agreements: agreements,
             customMetrics: customMetrics,
-            templates: templates
+            templates: templates,
+            circles: circles
         )
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)

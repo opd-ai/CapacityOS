@@ -38,6 +38,10 @@ struct MainTabView: View {
                 .tabItem {
                     Label("Agreements", systemImage: "handshake")
                 }
+            CirclesHomeView(store: store)
+                .tabItem {
+                    Label("Circles", systemImage: "key")
+                }
             TeamView(store: store)
                 .tabItem {
                     Label("Team", systemImage: "person.2")
