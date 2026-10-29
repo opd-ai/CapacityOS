@@ -157,7 +157,7 @@ struct DebtWidgetMediumView: View {
                                 .foregroundStyle(.secondary)
                         }
                     } else {
-                        Text("Nothing overdue.")
+                        Text("Nothing overdue. Enjoy it.")
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(.secondary)
                     }

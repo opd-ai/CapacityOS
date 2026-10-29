@@ -155,7 +155,7 @@ struct WeeklyRecapView: View {
                              ? "Debt down \(fmt(lastWeek - thisWeek))h from last week. The team keeps receipts."
                              : (thisWeek - lastWeek > 0.05
                                 ? "Debt up \(fmt(thisWeek - lastWeek))h from last week. The plan grew again."
-                                : "Debt level week over week."))
+                                : "Debt level week over week. A stalemate, in writing."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }

@@ -337,7 +337,7 @@ struct DebtHistoryView: View {
                 .foregroundStyle(.secondary)
             Text("No history yet.")
                 .font(.subheadline.weight(.medium))
-            Text("The timeline begins the first time a week opens on the board.")
+            Text("The timeline begins the first time a week opens on the board. Nothing to audit yet — savor it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

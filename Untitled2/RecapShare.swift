@@ -217,7 +217,7 @@ struct RecapShareSheet: View {
             if thisWeek - lastWeek > 0.05 {
                 return "Debt up \(fmt(thisWeek - lastWeek))h from last week. The plan grew again."
             }
-            return "Debt level week over week."
+            return "Debt level week over week. A stalemate, in writing."
         }
         return "First full week on the board. The history begins now."
     }
@@ -391,7 +391,7 @@ struct RecapShareCardView: View {
             if thisWeek - lastWeek > 0.05 {
                 return "Debt up \(fmt(thisWeek - lastWeek))h from last week. The plan grew again."
             }
-            return "Debt level week over week."
+            return "Debt level week over week. A stalemate, in writing."
         }
         return "First full week on the board. The history begins now."
     }
