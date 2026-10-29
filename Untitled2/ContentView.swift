@@ -7,9 +7,15 @@ import SwiftUI
 
 struct ContentView: View {
     @StateObject private var store = CapacityStore()
+    @AppStorage("hasSeenFirstRunTour") private var hasSeenFirstRunTour = false
 
     var body: some View {
-        if store.isSetUp {
+        if !hasSeenFirstRunTour && !store.isSetUp {
+            FirstRunTourView {
+                // One tap on Skip or on the final card — never shown again.
+                hasSeenFirstRunTour = true
+            }
+        } else if store.isSetUp {
             MainTabView(store: store)
         } else {
             TeamSetupView(store: store)
