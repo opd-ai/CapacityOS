@@ -612,6 +612,23 @@ struct CommitmentRow: View {
                     }
                 }
 
+                // The circle said no, together. The badge carries the refusal
+                // onto the board so the no has backup when it's tested.
+                if let badge = commitment.pledgeBadge {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("CIRCLE PLEDGE", systemImage: "hand.raised.fill")
+                            .font(.caption2.weight(.bold))
+                            .kerning(0.6)
+                            .foregroundStyle(.indigo)
+                        Text(badge.text)
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                        Text("Declined under circle pledge. \(badge.signedCountLine)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 if isLetterLocked {
                     letterLockedStatus
                 }

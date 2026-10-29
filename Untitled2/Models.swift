@@ -222,6 +222,37 @@ struct SoleKnowledgeTag: Codable, Hashable {
     var isSinglePointOfKnowledge: Bool { capableMemberIDs.count == 1 }
 }
 
+/// A circle solidarity pledge attached to a commitment to stiffen the no.
+/// The pledge itself lives only while the circle session does; the badge is
+/// the commitment's own record that the circle declined it, together.
+struct PledgeBadge: Codable, Hashable {
+    var text: String
+    var signedCount: Int
+    var attachedAt: Date = Date()
+
+    private enum CodingKeys: String, CodingKey {
+        case text, signedCount, attachedAt
+    }
+
+    init(text: String, signedCount: Int, attachedAt: Date = Date()) {
+        self.text = text
+        self.signedCount = signedCount
+        self.attachedAt = attachedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        signedCount = try c.decodeIfPresent(Int.self, forKey: .signedCount) ?? 0
+        attachedAt = try c.decodeIfPresent(Date.self, forKey: .attachedAt) ?? Date()
+    }
+
+    /// "Signed by 5 people." / "Signed by 1 person."
+    var signedCountLine: String {
+        "Signed by \(signedCount) \(signedCount == 1 ? "person" : "people")."
+    }
+}
+
 struct Commitment: Identifiable, Codable, Hashable {
     var id = UUID()
     var title: String
@@ -254,6 +285,8 @@ struct Commitment: Identifiable, Codable, Hashable {
     /// How many times the team has parked this work in the deferral pile.
     /// Deferred twice is not an accident — the board says so, drier.
     var deferredCount: Int = 0
+    /// The badge of a circle solidarity pledge attached to stiffen the no.
+    var pledgeBadge: PledgeBadge?
 
     /// Work that was never defined gets 48 hours in which it can be declined
     /// cost-free — it does not count toward the debt until the window lapses.
@@ -263,7 +296,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         case id, title, project, ownerID, estimatedHours, dueDate, outcome
         case createdAt, updatedAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
         case channelOfRecord, clarifications, deliberationEndsAt, soleKnowledgeTag
-        case scopeExtras, deferredCount
+        case scopeExtras, deferredCount, pledgeBadge
     }
 
     init(
@@ -285,7 +318,8 @@ struct Commitment: Identifiable, Codable, Hashable {
         deliberationEndsAt: Date? = nil,
         soleKnowledgeTag: SoleKnowledgeTag? = nil,
         scopeExtras: [ScopeExtra] = [],
-        deferredCount: Int = 0
+        deferredCount: Int = 0,
+        pledgeBadge: PledgeBadge? = nil
     ) {
         self.id = id
         self.title = title
@@ -306,6 +340,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         self.soleKnowledgeTag = soleKnowledgeTag
         self.scopeExtras = scopeExtras
         self.deferredCount = deferredCount
+        self.pledgeBadge = pledgeBadge
     }
 
     init(from decoder: Decoder) throws {
@@ -329,6 +364,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         soleKnowledgeTag = try c.decodeIfPresent(SoleKnowledgeTag.self, forKey: .soleKnowledgeTag)
         scopeExtras = try c.decodeIfPresent([ScopeExtra].self, forKey: .scopeExtras) ?? []
         deferredCount = try c.decodeIfPresent(Int.self, forKey: .deferredCount) ?? 0
+        pledgeBadge = try c.decodeIfPresent(PledgeBadge.self, forKey: .pledgeBadge)
     }
 
     /// Questions still waiting for an answer — the commitment is Pending clarification.

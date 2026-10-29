@@ -19,6 +19,8 @@ struct CircleChatView: View {
     @State private var draft = ""
     @State private var showPollComposer = false
     @State private var showDecisionComposer = false
+    @State private var showPledgeComposer = false
+    @State private var pendingAttach: CircleConnectionEngine.CircleLiveMessage?
 
     private var circleID: UUID { circle.id }
     private var messages: [CircleConnectionEngine.CircleLiveMessage] {
@@ -32,7 +34,7 @@ struct CircleChatView: View {
                 stateBanner
 
                 if messages.isEmpty {
-                    emptyState
+                    emptyFeed
                 } else {
                     feed
                 }
@@ -60,6 +62,16 @@ struct CircleChatView: View {
             }
             .presentationDetents([.medium])
         }
+        .sheet(isPresented: $showPledgeComposer) {
+            PledgeComposer { text in
+                links.sendPledge(text, circleID: circleID, senderName: circle.displayName)
+            }
+            .presentationDetents([.medium])
+        }
+        .sheet(item: $pendingAttach) { message in
+            PledgeAttachSheet(store: store, message: message)
+                .presentationDetents([.medium])
+        }
     }
 
     // MARK: Sections
@@ -83,6 +95,16 @@ struct CircleChatView: View {
         .background(Color(.secondarySystemGroupedBackground))
     }
 
+    private var emptyFeed: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                emptyState
+                pledgeInvite
+            }
+            .padding(.vertical, 10)
+        }
+    }
+
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: "bubble.left.and.bubble.right")
@@ -97,7 +119,40 @@ struct CircleChatView: View {
                 .multilineTextAlignment(.center)
         }
         .padding(24)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The dry invitation that stands in until the circle signs something together.
+    private var pledgeInvite: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "hand.raised")
+                .font(.system(size: 28))
+                .foregroundStyle(.indigo)
+            Text("No pledges. Very individual-contributor of us.")
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.center)
+            Button {
+                showPledgeComposer = true
+            } label: {
+                Text("Propose one")
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+                    .background(Color.indigo)
+                    .foregroundStyle(.white)
+                    .clipShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            Text("A pledge is a refusal the whole circle signs. Live only — it vanishes with the session.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(20)
+        .frame(maxWidth: .infinity)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .padding(.horizontal, 16)
     }
 
     private var feed: some View {
@@ -120,6 +175,8 @@ struct CircleChatView: View {
                                 }
                             case .decision:
                                 decisionControls(message)
+                            case .pledge:
+                                pledgeControls(message)
                             case .text:
                                 EmptyView()
                             }
@@ -173,9 +230,75 @@ struct CircleChatView: View {
         }
     }
 
+    /// The pledge card's controls: the live signature count, the same-tap
+    /// sign/unsign button, and — once a majority has signed — the attach action.
+    @ViewBuilder
+    private func pledgeControls(_ message: CircleConnectionEngine.CircleLiveMessage) -> some View {
+        let me = links.selfPeerID(for: circleID)
+        let signed = me.map { message.confirms.contains($0) } ?? false
+        let count = message.confirms.count
+        let online = links.pledgeOnlineCount(circleID: circleID)
+
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Image(systemName: "hand.raised.fill")
+                    .font(.caption.weight(.semibold))
+                Text("Signed by \(count) of \(online).")
+                    .font(.caption.weight(.semibold))
+            }
+            .foregroundStyle(count > 0 ? Color.indigo : Color.secondary)
+
+            Text("Quorum: everyone who showed up.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
+            if me == nil {
+                Label("Connect the circle to sign.", systemImage: "wifi.slash")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                HStack(spacing: 8) {
+                    Button {
+                        links.togglePledgeSignature(messageID: message.id, circleID: circleID)
+                    } label: {
+                        Text(signed ? "Unsign" : "Sign")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(signed ? Color(.systemGray5) : Color.indigo)
+                            .foregroundStyle(signed ? Color.primary : Color.white)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(signed ? "Unsign this pledge" : "Sign this pledge")
+
+                    if links.pledgeHasMajority(messageID: message.id, circleID: circleID) {
+                        Button {
+                            pendingAttach = message
+                        } label: {
+                            Label("Attach to board", systemImage: "paperclip")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color.indigo.opacity(0.12))
+                                .foregroundStyle(Color.indigo)
+                                .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+
     private var composer: some View {
         HStack(spacing: 10) {
             Menu {
+                Button {
+                    showPledgeComposer = true
+                } label: {
+                    Label("Propose a solidarity pledge", systemImage: "hand.raised")
+                }
                 Button {
                     showPollComposer = true
                 } label: {
@@ -262,16 +385,31 @@ private struct MessageBubble<Controls: View>: View {
     }
 
     private var header: some View {
-        Label(
-            message.kind == .poll ? "Poll" : "Team decision",
-            systemImage: message.kind == .poll ? "chart.bar" : "checkmark.seal"
-        )
-        .font(.caption2.weight(.semibold))
-        .foregroundStyle(.indigo)
+        Label(headerTitle, systemImage: headerIcon)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.indigo)
+    }
+
+    private var headerTitle: String {
+        switch message.kind {
+        case .poll: return "Poll"
+        case .decision: return "Team decision"
+        case .pledge: return "Solidarity pledge"
+        case .text: return ""
+        }
+    }
+
+    private var headerIcon: String {
+        switch message.kind {
+        case .poll: return "chart.bar"
+        case .decision: return "checkmark.seal"
+        case .pledge: return "hand.raised.fill"
+        case .text: return ""
+        }
     }
 
     private var bubbleBackground: Color {
-        if message.kind == .decision { return Color.indigo.opacity(0.08) }
+        if message.kind == .decision || message.kind == .pledge { return Color.indigo.opacity(0.08) }
         if message.kind == .poll { return Color(.tertiarySystemGroupedBackground) }
         return mine ? Color.indigo.opacity(0.12) : Color(.tertiarySystemGroupedBackground)
     }
@@ -410,6 +548,115 @@ private struct DecisionComposer: View {
                         dismiss()
                     }
                     .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Pledge composer
+
+private struct PledgeComposer: View {
+    var onPropose: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var text = ""
+
+    private let starters = [
+        "Nobody takes the weekend release. No exceptions.",
+        "No new commitments until the overdue three are done.",
+        "After 6 p.m., replies wait until morning."
+    ]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("The refusal") {
+                    TextField("What nobody takes on — together", text: $text, axis: .vertical)
+                        .lineLimit(2...4)
+                }
+                Section("Starters") {
+                    ForEach(starters, id: \.self) { starter in
+                        Button(starter) { text = starter }
+                    }
+                }
+                Section {
+                    Text("Every member online signs with one tap. The pledge lives only while the circle does — nothing is recorded outside it.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle("Propose a pledge")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Propose") {
+                        onPropose(text)
+                        dismiss()
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Pledge attachment (majority-signed pledges only)
+
+private struct PledgeAttachSheet: View {
+    @ObservedObject var store: CapacityStore
+    let message: CircleConnectionEngine.CircleLiveMessage
+    @Environment(\.dismiss) private var dismiss
+
+    private var boardCommitments: [Commitment] {
+        store.commitments.filter { $0.isActiveThisWeek }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(message.text)
+                        .font(.subheadline.weight(.semibold))
+                } header: {
+                    Label("The pledge", systemImage: "hand.raised")
+                } footer: {
+                    Text("On the board, the badge reads: Declined under circle pledge. Signed by \(message.confirms.count) \(message.confirms.count == 1 ? "person" : "people").")
+                }
+                Section("Pick the commitment it stiffens") {
+                    ForEach(boardCommitments) { commitment in
+                        Button {
+                            store.attachPledgeBadge(
+                                PledgeBadge(text: message.text, signedCount: message.confirms.count),
+                                to: commitment.id
+                            )
+                            dismiss()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(commitment.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                Text("\(store.formatHours(commitment.estimatedHours))h · \(commitment.project)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if boardCommitments.isEmpty {
+                        Text("Nothing on the board to stiffen. The week is already lighter.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Attach to board")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
                 }
             }
         }

@@ -754,7 +754,7 @@ final class CircleConnectionEngine: ObservableObject {
     /// nothing is written to disk, there is no archive, and when the session
     /// ends the room is empty again.
     struct CircleLiveMessage: Identifiable, Equatable {
-        enum Kind: String { case text, poll, decision }
+        enum Kind: String { case text, poll, decision, pledge }
         enum Delivery: Equatable {
             case delivered(Int)
             case undelivered
@@ -776,7 +776,7 @@ final class CircleConnectionEngine: ObservableObject {
     /// temporary labels the circle already knows, not directory data.
     private struct LivePayload: Codable {
         var id: UUID
-        var type: String // "text", "poll", "decision", "vote", "confirm"
+        var type: String // "text", "poll", "decision", "vote", "confirm", "pledge", "pledgeSign", "pledgeUnsign"
         var text: String?
         var options: [String]?
         var choice: String?
@@ -903,6 +903,68 @@ final class CircleConnectionEngine: ObservableObject {
         return online.isSubset(of: message.confirms.union([me]))
     }
 
+    // MARK: - Solidarity pledges (live-only, like everything else in the room)
+
+    /// Proposes a collective refusal. The proposer's tap to raise it is their
+    /// signature; everyone else signs with one tap after it arrives.
+    func sendPledge(_ text: String, circleID: UUID, senderName: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        var mine = CircleLiveMessage(
+            id: UUID(),
+            senderPeerID: selfPeerID(for: circleID) ?? "self",
+            senderName: senderName,
+            kind: .pledge,
+            text: trimmed,
+            options: [],
+            sentAt: Date()
+        )
+        if let me = selfPeerID(for: circleID) {
+            mine.confirms.insert(me)
+        }
+        deliver(
+            LivePayload(id: mine.id, type: "pledge", text: trimmed, senderName: senderName),
+            mine: mine,
+            circleID: circleID
+        )
+    }
+
+    /// Signing and unsigning are the same tap: insert or remove this device's
+    /// peer from the signature set, then broadcast the new state.
+    func togglePledgeSignature(messageID: UUID, circleID: UUID) {
+        guard let me = selfPeerID(for: circleID) else { return }
+        var nowSigned = false
+        update(messageID, circleID: circleID) { message in
+            if message.confirms.contains(me) {
+                message.confirms.remove(me)
+                nowSigned = false
+            } else {
+                message.confirms.insert(me)
+                nowSigned = true
+            }
+        }
+        let payload = LivePayload(id: UUID(), type: nowSigned ? "pledgeSign" : "pledgeUnsign", messageID: messageID)
+        guard let data = try? JSONEncoder().encode(payload) else { return }
+        sessions[circleID]?.broadcast(data)
+    }
+
+    /// Everyone who showed up: the peers discovered in the room, plus this device.
+    func pledgeOnlineCount(circleID: UUID) -> Int {
+        guard let session = sessions[circleID] else { return 0 }
+        return session.links.count + 1
+    }
+
+    /// A majority of the members who showed up have signed. That is what
+    /// unlocks attaching the badge to commitments on the board.
+    func pledgeHasMajority(messageID: UUID, circleID: UUID) -> Bool {
+        guard let message = feeds[circleID]?.first(where: { $0.id == messageID }),
+              message.kind == .pledge
+        else { return false }
+        let online = pledgeOnlineCount(circleID: circleID)
+        guard online > 0 else { return false }
+        return message.confirms.count * 2 > online
+    }
+
     private func receiveAppPayload(from peerID: String, data: Data, circleID: UUID) {
         guard let payload = try? JSONDecoder().decode(LivePayload.self, from: data) else { return }
         switch payload.type {
@@ -926,6 +988,25 @@ final class CircleConnectionEngine: ObservableObject {
         case "confirm":
             guard let id = payload.messageID else { return }
             update(id, circleID: circleID) { $0.confirms.insert(peerID) }
+        case "pledge":
+            append(
+                CircleLiveMessage(
+                    id: payload.id,
+                    senderPeerID: peerID,
+                    senderName: payload.senderName ?? "Someone",
+                    kind: .pledge,
+                    text: payload.text ?? "",
+                    options: [],
+                    sentAt: Date()
+                ),
+                to: circleID
+            )
+        case "pledgeSign":
+            guard let id = payload.messageID else { return }
+            update(id, circleID: circleID) { $0.confirms.insert(peerID) }
+        case "pledgeUnsign":
+            guard let id = payload.messageID else { return }
+            update(id, circleID: circleID) { $0.confirms.remove(peerID) }
         case "closed":
             // A member closed the circle. Session state dies here too.
             handleCircleClosed(circleID)
