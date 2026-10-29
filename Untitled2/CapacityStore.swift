@@ -315,6 +315,9 @@ final class CapacityStore: ObservableObject {
         case .agreementsHeld:
             let held = agreements.filter { currentWeekCheckIn(for: $0)?.answer == .held }.count
             return agreements.isEmpty ? "0" : "\(held)/\(agreements.count)"
+        case .clarificationsRequested:
+            let asked = commitments.reduce(0) { $0 + $1.clarifications.count }
+            return asked > 0 ? "\(asked)" : "0"
         }
     }
 
@@ -548,6 +551,33 @@ final class CapacityStore: ObservableObject {
         } else {
             commitments[index].deadlineFlags = commitments[index].deadlineFlags == 0 ? 1 : 0
         }
+        commitments[index].updatedAt = Date()
+        save()
+    }
+
+    // MARK: - Clarifications (misunderstand orders; ask endless clarifying questions)
+
+    /// Logs a clarifying question before touching the work. Questions stay open
+    /// until someone answers — the arithmetic never blocks.
+    func addClarification(_ question: String, to commitmentID: UUID) {
+        let trimmed = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
+        commitments[index].clarifications.append(ClarificationQuestion(question: trimmed))
+        commitments[index].updatedAt = Date()
+        save()
+    }
+
+    /// A member answers an open question. Answering clears the commitment's
+    /// 'Pending clarification' status on the board.
+    func answerClarification(_ answer: String, for questionID: UUID, on commitmentID: UUID) {
+        let trimmed = answer.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }),
+              let questionIndex = commitments[index].clarifications.firstIndex(where: { $0.id == questionID })
+        else { return }
+        commitments[index].clarifications[questionIndex].answer = trimmed
+        commitments[index].clarifications[questionIndex].answeredAt = Date()
         commitments[index].updatedAt = Date()
         save()
     }

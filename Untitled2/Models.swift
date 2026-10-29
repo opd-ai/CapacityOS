@@ -78,6 +78,44 @@ enum ChannelOfRecord: String, Codable, CaseIterable, Identifiable {
     static var realChannels: [ChannelOfRecord] { allCases.filter { !$0.needsChannel } }
 }
 
+/// A clarifying question logged before work begins. From 'misunderstand orders;
+/// ask endless questions': questions stay open until someone answers — no
+/// blocking, the arithmetic continues, the questions just make visible what the
+/// plan glossed over.
+struct ClarificationQuestion: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var question: String
+    var askedAt: Date = Date()
+    var answer: String?
+    var answeredAt: Date?
+
+    /// Open until someone answers. An empty answer never counts.
+    var isAnswered: Bool {
+        !(answer ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, question, askedAt, answer, answeredAt
+    }
+
+    init(id: UUID = UUID(), question: String, askedAt: Date = Date(), answer: String? = nil, answeredAt: Date? = nil) {
+        self.id = id
+        self.question = question
+        self.askedAt = askedAt
+        self.answer = answer
+        self.answeredAt = answeredAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        question = try c.decode(String.self, forKey: .question)
+        askedAt = try c.decodeIfPresent(Date.self, forKey: .askedAt) ?? Date()
+        answer = try c.decodeIfPresent(String.self, forKey: .answer)
+        answeredAt = try c.decodeIfPresent(Date.self, forKey: .answeredAt)
+    }
+}
+
 struct Commitment: Identifiable, Codable, Hashable {
     var id = UUID()
     var title: String
@@ -97,11 +135,13 @@ struct Commitment: Identifiable, Codable, Hashable {
     var deadlineReminder: DeadlineReminderSettings?
     /// The paperwork trail this commitment claims to have arrived through.
     var channelOfRecord: ChannelOfRecord?
+    /// Clarifying questions logged before touching the work.
+    var clarifications: [ClarificationQuestion] = []
 
     private enum CodingKeys: String, CodingKey {
         case id, title, project, ownerID, estimatedHours, dueDate, outcome
         case createdAt, updatedAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
-        case channelOfRecord
+        case channelOfRecord, clarifications
     }
 
     init(
@@ -118,7 +158,8 @@ struct Commitment: Identifiable, Codable, Hashable {
         deadlineFlags: Int = 0,
         resolution: Resolution? = nil,
         deadlineReminder: DeadlineReminderSettings? = nil,
-        channelOfRecord: ChannelOfRecord? = nil
+        channelOfRecord: ChannelOfRecord? = nil,
+        clarifications: [ClarificationQuestion] = []
     ) {
         self.id = id
         self.title = title
@@ -134,6 +175,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         self.resolution = resolution
         self.deadlineReminder = deadlineReminder
         self.channelOfRecord = channelOfRecord
+        self.clarifications = clarifications
     }
 
     init(from decoder: Decoder) throws {
@@ -152,7 +194,16 @@ struct Commitment: Identifiable, Codable, Hashable {
         resolution = try c.decodeIfPresent(Resolution.self, forKey: .resolution)
         deadlineReminder = try c.decodeIfPresent(DeadlineReminderSettings.self, forKey: .deadlineReminder)
         channelOfRecord = try c.decodeIfPresent(ChannelOfRecord.self, forKey: .channelOfRecord)
+        clarifications = try c.decodeIfPresent([ClarificationQuestion].self, forKey: .clarifications) ?? []
     }
+
+    /// Questions still waiting for an answer — the commitment is Pending clarification.
+    var openClarifications: [ClarificationQuestion] {
+        clarifications.filter { !$0.isAnswered }
+    }
+
+    /// Any open clarifying question keeps the row asking, in a lighter tone.
+    var hasOpenClarification: Bool { !openClarifications.isEmpty }
 
     /// Deferred commitments return to the board when their target week arrives.
     var isActiveThisWeek: Bool {
@@ -569,6 +620,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
     case hoursReclaimed
     case notDoingEntries
     case agreementsHeld
+    case clarificationsRequested
 
     var id: String { rawValue }
 
@@ -577,6 +629,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
         case .hoursReclaimed: return "Hours reclaimed"
         case .notDoingEntries: return "Not-doing entries"
         case .agreementsHeld: return "Agreements held"
+        case .clarificationsRequested: return "Clarifications requested"
         }
     }
 
@@ -585,6 +638,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
         case .hoursReclaimed: return "Hours taken back by drops, defers, and de-scopes."
         case .notDoingEntries: return "Work on the team's not-doing list."
         case .agreementsHeld: return "Agreements checked 'held' this week."
+        case .clarificationsRequested: return "Clarifying questions logged before touching the work."
         }
     }
 
@@ -593,6 +647,7 @@ enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
         case .hoursReclaimed: return "arrow.down.circle"
         case .notDoingEntries: return "list.slash"
         case .agreementsHeld: return "handshake"
+        case .clarificationsRequested: return "questionmark.bubble"
         }
     }
 }

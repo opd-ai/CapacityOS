@@ -525,6 +525,9 @@ struct CommitmentRow: View {
                 Text(commitment.title)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(2)
+                    // Open questions lighten the row: the work exists, but the
+                    // plan glossed over something.
+                    .opacity(commitment.hasOpenClarification ? 0.55 : 1)
                 HStack(spacing: 6) {
                     Text("\(formatHours(commitment.estimatedHours))h")
                         .font(.caption.weight(.semibold).monospacedDigit())
@@ -535,6 +538,18 @@ struct CommitmentRow: View {
                     if let res = commitment.resolution, res.type == .reduced,
                        let previous = res.previousHours {
                         Text("Reduced from \(formatHours(previous))h")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if commitment.hasOpenClarification {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("PENDING CLARIFICATION")
+                            .font(.caption2.weight(.bold))
+                            .kerning(0.6)
+                            .foregroundStyle(.indigo.opacity(0.55))
+                        Text(openClarificationLine)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -559,6 +574,11 @@ struct CommitmentRow: View {
         .padding(.vertical, 12)
         .background(Color(.secondarySystemGroupedBackground))
         .accessibilityElement(children: .combine)
+    }
+
+    private var openClarificationLine: String {
+        let open = commitment.openClarifications.count
+        return open == 1 ? "One question open. The work waits." : "\(open) questions open. The work waits."
     }
 
     private func formatHours(_ value: Double) -> String {

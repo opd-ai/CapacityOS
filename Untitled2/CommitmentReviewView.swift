@@ -15,6 +15,7 @@ struct CommitmentReviewView: View {
     @State private var newHours = 0.0
     @State private var showDeScope = false
     @State private var showEdit = false
+    @State private var newQuestion = ""
 
     private var commitment: Commitment? {
         store.commitments.first { $0.id == commitmentID }
@@ -27,6 +28,7 @@ struct CommitmentReviewView: View {
                     VStack(spacing: 20) {
                         detailCard(commitment)
                         flagSection(commitment)
+                        clarificationSection(commitment)
                         reminderSection(commitment)
                         deScopeSection(commitment)
                         decisionSection(commitment)
@@ -198,6 +200,71 @@ struct CommitmentReviewView: View {
             }
 
             Text("Flagging is visible to the team only. It is the polite way to say no.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+
+    // MARK: - Clarifications (questions logged before touching the work)
+
+    private func clarificationSection(_ commitment: Commitment) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Clarifications")
+                .font(.title3.weight(.semibold))
+
+            Text("Ask before touching the work. Questions stay open until someone answers — the arithmetic continues either way.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            HStack(alignment: .top, spacing: 8) {
+                TextField("Is the deadline the deadline, or the aspiration?", text: $newQuestion, axis: .vertical)
+                    .font(.subheadline)
+
+                Button {
+                    store.addClarification(newQuestion, to: commitment.id)
+                    newQuestion = ""
+                } label: {
+                    Image(systemName: "plus.circle.fill")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .disabled(newQuestion.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 12).fill(Color(.tertiarySystemFill)))
+
+            if commitment.clarifications.isEmpty {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "questionmark.bubble")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.indigo)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.indigo.opacity(0.12)))
+
+                    Text("No questions asked. Suspicious. Someone has read the brief.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .background(Color.indigo.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityElement(children: .combine)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(commitment.clarifications.reversed()) { question in
+                        ClarificationRow(store: store, commitment: commitment, question: question)
+                    }
+                }
+            }
+
+            Text("Open questions show the commitment as Pending clarification on the board. The questions make visible what the plan glossed over.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -473,6 +540,68 @@ struct CommitmentReviewView: View {
 }
 
 // MARK: - Supporting pieces
+
+/// One logged clarifying question. Open questions invite an answer inline;
+/// answered ones go quiet and stay on record.
+struct ClarificationRow: View {
+    @ObservedObject var store: CapacityStore
+    let commitment: Commitment
+    let question: ClarificationQuestion
+
+    @State private var answerText = ""
+
+    private var canAnswer: Bool {
+        !answerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: question.isAnswered ? "checkmark.bubble.fill" : "questionmark.bubble")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(question.isAnswered ? .green : .indigo)
+                    .padding(.top, 2)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(question.question)
+                        .font(.subheadline)
+                        .foregroundStyle(question.isAnswered ? .secondary : .primary)
+                    Text(question.askedAt.formatted(.dateTime.month().day().hour().minute()))
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            if question.isAnswered, let answer = question.answer {
+                Text("“\(answer)”")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 30)
+            } else {
+                HStack(spacing: 8) {
+                    TextField("Answer it…", text: $answerText)
+                        .font(.subheadline)
+
+                    Button("Answer") {
+                        store.answerClarification(answerText, for: question.id, on: commitment.id)
+                        answerText = ""
+                    }
+                    .font(.caption.weight(.semibold))
+                    .disabled(!canAnswer)
+                }
+                .padding(.leading, 30)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12).fill(
+                question.isAnswered ? Color(.tertiarySystemFill) : Color.indigo.opacity(0.06)
+            )
+        )
+        .accessibilityElement(children: .combine)
+    }
+}
 
 struct DetailPill: View {
     let icon: String
