@@ -12,6 +12,7 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var commitments: [Commitment] = []
     @Published private(set) var weekRecords: [WeekRecord] = []
     @Published private(set) var achievements: [EarnedAchievement] = []
+    @Published private(set) var notDoingEntries: [NotDoingEntry] = []
     @Published private(set) var isSetUp: Bool = false
 
     private struct SavedState: Codable {
@@ -21,14 +22,16 @@ final class CapacityStore: ObservableObject {
         var isSetUp: Bool
         var achievements: [EarnedAchievement]?
         var weekRecords: [WeekRecord]?
+        var notDoingEntries: [NotDoingEntry]?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord]) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry]) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
             self.isSetUp = isSetUp
             self.achievements = achievements
             self.weekRecords = weekRecords
+            self.notDoingEntries = notDoingEntries
         }
 
         init(from decoder: Decoder) throws {
@@ -39,6 +42,7 @@ final class CapacityStore: ObservableObject {
             isSetUp = try c.decode(Bool.self, forKey: .isSetUp)
             achievements = try c.decodeIfPresent([EarnedAchievement].self, forKey: .achievements) ?? []
             weekRecords = try c.decodeIfPresent([WeekRecord].self, forKey: .weekRecords) ?? []
+            notDoingEntries = try c.decodeIfPresent([NotDoingEntry].self, forKey: .notDoingEntries) ?? []
         }
     }
 
@@ -52,6 +56,7 @@ final class CapacityStore: ObservableObject {
             commitments = saved.commitments
             achievements = saved.achievements ?? []
             weekRecords = saved.weekRecords ?? []
+            notDoingEntries = saved.notDoingEntries ?? []
             isSetUp = saved.isSetUp
         }
         refreshWeekSnapshot()
@@ -233,10 +238,58 @@ final class CapacityStore: ObservableObject {
             award(.deadlineMeetsReality)
         case .dropped:
             checkOneInOneOut()
+            recordDroppedEntry(commitments[index])
         }
         // If the decisions brought the plan inside stated capacity, that counts.
         checkWithinPaidHours()
         save()
+    }
+
+    // MARK: - Not-doing list
+
+    /// Work the team has explicitly stopped, rather than letting it quietly return.
+    /// Dropping a commitment records it here automatically; work can also be added directly.
+    private func recordDroppedEntry(_ commitment: Commitment) {
+        guard !notDoingEntries.contains(where: { $0.sourceCommitmentID == commitment.id }) else { return }
+        notDoingEntries.append(
+            NotDoingEntry(
+                title: commitment.title,
+                project: commitment.project,
+                stoppedByMemberID: commitment.ownerID,
+                reason: "Dropped by team decision. The week was already spoken for.",
+                hoursReturned: commitment.estimatedHours,
+                sourceCommitmentID: commitment.id
+            )
+        )
+    }
+
+    func addNotDoingEntry(title: String, project: String, stoppedByMemberID: UUID?, stoppedAt: Date, hoursReturned: Double?, reason: String) {
+        let trimmedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTitle.isEmpty else { return }
+        let trimmedProject = project.trimmingCharacters(in: .whitespacesAndNewlines)
+        notDoingEntries.append(
+            NotDoingEntry(
+                title: trimmedTitle,
+                project: trimmedProject.isEmpty ? "Unassigned" : trimmedProject,
+                stoppedByMemberID: stoppedByMemberID,
+                stoppedAt: stoppedAt,
+                reason: reason.trimmingCharacters(in: .whitespacesAndNewlines),
+                hoursReturned: hoursReturned
+            )
+        )
+        save()
+    }
+
+    /// A manual 'Still gone?' check, made by a member looking at the list.
+    func markStillGone(entryID: UUID) {
+        guard let index = notDoingEntries.firstIndex(where: { $0.id == entryID }) else { return }
+        notDoingEntries[index].lastCheckedStillGone = Date()
+        save()
+    }
+
+    /// Warns when a commitment title matches work the team has already stopped.
+    func notDoingWarning(for title: String) -> NotDoingEntry? {
+        NotDoingListEngine.match(title: title, entries: notDoingEntries)
     }
 
     /// De-scope: adopt a smaller deliverable for a commitment. Records a Reduce decision
@@ -294,7 +347,8 @@ final class CapacityStore: ObservableObject {
             commitments: commitments,
             isSetUp: isSetUp,
             achievements: achievements,
-            weekRecords: weekRecords
+            weekRecords: weekRecords,
+            notDoingEntries: notDoingEntries
         )
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)

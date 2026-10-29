@@ -17,6 +17,7 @@ struct AddCommitmentView: View {
     @State private var hours = 4.0
     @State private var dueDate = Date().addingTimeInterval(7 * 24 * 3600)
     @State private var outcome = ""
+    @State private var notDoingMatch: NotDoingEntry?
 
     private var canSave: Bool {
         !title.trimmingCharacters(in: .whitespaces).isEmpty && hours > 0
@@ -32,6 +33,30 @@ struct AddCommitmentView: View {
                 Section("Task") {
                     TextField("What needs doing?", text: $title)
                         .font(.headline)
+                }
+
+                if let match = notDoingMatch {
+                    Section {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle")
+                                .font(.subheadline.weight(.bold))
+                                .foregroundStyle(Color.overload)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("This is on the not-doing list.")
+                                    .font(.caption.weight(.bold))
+                                    .kerning(0.4)
+                                    .foregroundStyle(Color.overload)
+                                Text("The team stopped “\(match.title)” on \(match.stoppedAt.formatted(.dateTime.month().day())). Adding it back undoes a decision.")
+                                    .font(.footnote)
+                                    .foregroundStyle(.primary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 2)
+                    }
                 }
 
                 Section("Project") {
@@ -104,6 +129,10 @@ struct AddCommitmentView: View {
             project = store.projectNames.first ?? ""
             useNewProject = project.isEmpty
             ownerID = store.members.first?.id
+            notDoingMatch = store.notDoingWarning(for: title)
+        }
+        .onChange(of: title) { _, newValue in
+            notDoingMatch = store.notDoingWarning(for: newValue)
         }
     }
 

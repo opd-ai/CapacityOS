@@ -128,6 +128,61 @@ struct WeekRecord: Codable, Hashable {
     var debtAtStart: Double
 }
 
+/// An entry on the team's not-doing list: work the team explicitly stopped,
+/// so it doesn't quietly return to the plan.
+struct NotDoingEntry: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var title: String
+    var project: String
+    var stoppedByMemberID: UUID?
+    var stoppedAt: Date = Date()
+    var reason: String
+    var hoursReturned: Double?
+    var lastCheckedStillGone: Date?
+    /// Set when the entry was created from a dropped commitment.
+    var sourceCommitmentID: UUID?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, project, stoppedByMemberID, stoppedAt, reason
+        case hoursReturned, lastCheckedStillGone, sourceCommitmentID
+    }
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        project: String,
+        stoppedByMemberID: UUID? = nil,
+        stoppedAt: Date = Date(),
+        reason: String,
+        hoursReturned: Double? = nil,
+        lastCheckedStillGone: Date? = nil,
+        sourceCommitmentID: UUID? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.project = project
+        self.stoppedByMemberID = stoppedByMemberID
+        self.stoppedAt = stoppedAt
+        self.reason = reason
+        self.hoursReturned = hoursReturned
+        self.lastCheckedStillGone = lastCheckedStillGone
+        self.sourceCommitmentID = sourceCommitmentID
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        project = try c.decode(String.self, forKey: .project)
+        stoppedByMemberID = try c.decodeIfPresent(UUID.self, forKey: .stoppedByMemberID)
+        stoppedAt = try c.decodeIfPresent(Date.self, forKey: .stoppedAt) ?? Date()
+        reason = try c.decode(String.self, forKey: .reason)
+        hoursReturned = try c.decodeIfPresent(Double.self, forKey: .hoursReturned)
+        lastCheckedStillGone = try c.decodeIfPresent(Date.self, forKey: .lastCheckedStillGone)
+        sourceCommitmentID = try c.decodeIfPresent(UUID.self, forKey: .sourceCommitmentID)
+    }
+}
+
 /// Team-level achievements that reward reducing Commitment Debt, never doing more.
 enum AchievementType: String, Codable, CaseIterable, Identifiable {
     case scopeCreepContained

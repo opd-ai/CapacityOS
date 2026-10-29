@@ -30,6 +30,10 @@ struct MainTabView: View {
                 .tabItem {
                     Label("Log", systemImage: "scroll")
                 }
+            NotDoingListView(store: store)
+                .tabItem {
+                    Label("Stopped", systemImage: "list.slash")
+                }
             TeamView(store: store)
                 .tabItem {
                     Label("Team", systemImage: "person.2")
