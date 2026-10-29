@@ -368,6 +368,17 @@ private struct LogEntryRow: View {
                     }
                 }
 
+                if resolution?.duringDeliberation == true {
+                    HStack(spacing: 4) {
+                        Image(systemName: "hourglass")
+                            .font(.caption2)
+                        Text("Resolved during deliberation")
+                            .font(.caption2.weight(.semibold))
+                            .kerning(0.4)
+                    }
+                    .foregroundStyle(.indigo)
+                }
+
                 if let channel = commitment.channelOfRecord {
                     Text("Channel: \(channel.displayName)")
                         .font(.caption)
@@ -375,8 +386,7 @@ private struct LogEntryRow: View {
                         .lineLimit(1)
                 }
 
-                if resolution?.type == .deferred,
-                   let note = resolution?.note, !note.isEmpty {
+                if let note = resolution?.note, !note.isEmpty {
                     Text("“\(note)”")
                         .font(.caption)
                         .foregroundStyle(.secondary)

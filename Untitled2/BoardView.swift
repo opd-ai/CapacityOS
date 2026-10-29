@@ -502,6 +502,11 @@ struct CommitmentRow: View {
     @ObservedObject var store: CapacityStore
     let commitment: Commitment
 
+    // The deliberation countdown ticks without waiting for a data change;
+    // when the window lapses the row simply becomes a normal commitment.
+    private let countdownTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+    @State private var now = Date()
+
     private var daysLeft: Int {
         WeekClock.daysUntil(commitment.dueDate)
     }
@@ -526,8 +531,9 @@ struct CommitmentRow: View {
                     .font(.subheadline.weight(.medium))
                     .lineLimit(2)
                     // Open questions lighten the row: the work exists, but the
-                    // plan glossed over something.
-                    .opacity(commitment.hasOpenClarification ? 0.55 : 1)
+                    // plan glossed over something. A deliberating commitment is
+                    // lighter still — it is not in the arithmetic yet.
+                    .opacity(commitment.hasOpenClarification ? 0.55 : (commitment.isUnderDeliberation ? 0.75 : 1))
                 HStack(spacing: 6) {
                     Text("\(formatHours(commitment.estimatedHours))h")
                         .font(.caption.weight(.semibold).monospacedDigit())
@@ -538,6 +544,18 @@ struct CommitmentRow: View {
                     if let res = commitment.resolution, res.type == .reduced,
                        let previous = res.previousHours {
                         Text("Reduced from \(formatHours(previous))h")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if commitment.isUnderDeliberation {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("UNDER DELIBERATION")
+                            .font(.caption2.weight(.bold))
+                            .kerning(0.6)
+                            .foregroundStyle(.indigo.opacity(0.55))
+                        Text(deliberationLine)
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -573,7 +591,14 @@ struct CommitmentRow: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .background(Color(.secondarySystemGroupedBackground))
+        .onReceive(countdownTimer) { now = $0 }
         .accessibilityElement(children: .combine)
+    }
+
+    private var deliberationLine: String {
+        let countdown = commitment.deliberationCountdown ?? ""
+        let left = countdown.isEmpty ? "" : " \(countdown) left in the window."
+        return "Deliberating. Haste is a management value." + left
     }
 
     private var openClarificationLine: String {

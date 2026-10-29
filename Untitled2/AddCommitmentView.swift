@@ -205,6 +205,8 @@ struct AddCommitmentView: View {
                     }
                 } header: {
                     Text("Capacity Impact")
+                } footer: {
+                    Text("New work enters the board as 'Under deliberation' for 48 hours. It counts toward Commitment Debt only after the window lapses — and can be declined cost-free in the meantime. Haste is a management value.")
                 }
 
                 Section {

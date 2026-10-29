@@ -37,6 +37,49 @@ struct Resolution: Codable, Hashable {
     var originalOutcome: String?
     /// The team's ready-made explanation, attached by one-tap defers ("Not this week").
     var note: String?
+    /// True when the decision landed inside the commitment's 48-hour deliberation
+    /// window. The hours never counted toward the debt, so the resolve is cost-free.
+    var duringDeliberation: Bool = false
+
+    private enum CodingKeys: String, CodingKey {
+        case type, decidedAt, previousHours, targetWeekStart, newHours, newOutcome
+        case originalOutcome, note, duringDeliberation
+    }
+
+    init(
+        type: ResolutionType,
+        decidedAt: Date = Date(),
+        previousHours: Double? = nil,
+        targetWeekStart: Date? = nil,
+        newHours: Double? = nil,
+        newOutcome: String? = nil,
+        originalOutcome: String? = nil,
+        note: String? = nil,
+        duringDeliberation: Bool = false
+    ) {
+        self.type = type
+        self.decidedAt = decidedAt
+        self.previousHours = previousHours
+        self.targetWeekStart = targetWeekStart
+        self.newHours = newHours
+        self.newOutcome = newOutcome
+        self.originalOutcome = originalOutcome
+        self.note = note
+        self.duringDeliberation = duringDeliberation
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        type = try c.decode(ResolutionType.self, forKey: .type)
+        decidedAt = try c.decodeIfPresent(Date.self, forKey: .decidedAt) ?? Date()
+        previousHours = try c.decodeIfPresent(Double.self, forKey: .previousHours)
+        targetWeekStart = try c.decodeIfPresent(Date.self, forKey: .targetWeekStart)
+        newHours = try c.decodeIfPresent(Double.self, forKey: .newHours)
+        newOutcome = try c.decodeIfPresent(String.self, forKey: .newOutcome)
+        originalOutcome = try c.decodeIfPresent(String.self, forKey: .originalOutcome)
+        note = try c.decodeIfPresent(String.self, forKey: .note)
+        duringDeliberation = try c.decodeIfPresent(Bool.self, forKey: .duringDeliberation) ?? false
+    }
 }
 
 /// A commitment's deadline-reminder settings: the night-before nudge (on when
@@ -137,11 +180,18 @@ struct Commitment: Identifiable, Codable, Hashable {
     var channelOfRecord: ChannelOfRecord?
     /// Clarifying questions logged before touching the work.
     var clarifications: [ClarificationQuestion] = []
+    /// When the commitment's 48-hour deliberation window ends. Set when the
+    /// commitment enters the board; nil for commitments added before the window existed.
+    var deliberationEndsAt: Date?
+
+    /// Work that was never defined gets 48 hours in which it can be declined
+    /// cost-free — it does not count toward the debt until the window lapses.
+    static let deliberationWindow: TimeInterval = 48 * 3600
 
     private enum CodingKeys: String, CodingKey {
         case id, title, project, ownerID, estimatedHours, dueDate, outcome
         case createdAt, updatedAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
-        case channelOfRecord, clarifications
+        case channelOfRecord, clarifications, deliberationEndsAt
     }
 
     init(
@@ -159,7 +209,8 @@ struct Commitment: Identifiable, Codable, Hashable {
         resolution: Resolution? = nil,
         deadlineReminder: DeadlineReminderSettings? = nil,
         channelOfRecord: ChannelOfRecord? = nil,
-        clarifications: [ClarificationQuestion] = []
+        clarifications: [ClarificationQuestion] = [],
+        deliberationEndsAt: Date? = nil
     ) {
         self.id = id
         self.title = title
@@ -176,6 +227,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         self.deadlineReminder = deadlineReminder
         self.channelOfRecord = channelOfRecord
         self.clarifications = clarifications
+        self.deliberationEndsAt = deliberationEndsAt
     }
 
     init(from decoder: Decoder) throws {
@@ -195,6 +247,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         deadlineReminder = try c.decodeIfPresent(DeadlineReminderSettings.self, forKey: .deadlineReminder)
         channelOfRecord = try c.decodeIfPresent(ChannelOfRecord.self, forKey: .channelOfRecord)
         clarifications = try c.decodeIfPresent([ClarificationQuestion].self, forKey: .clarifications) ?? []
+        deliberationEndsAt = try c.decodeIfPresent(Date.self, forKey: .deliberationEndsAt)
     }
 
     /// Questions still waiting for an answer — the commitment is Pending clarification.
@@ -204,6 +257,27 @@ struct Commitment: Identifiable, Codable, Hashable {
 
     /// Any open clarifying question keeps the row asking, in a lighter tone.
     var hasOpenClarification: Bool { !openClarifications.isEmpty }
+
+    /// True while the commitment is inside its 48-hour deliberation window —
+    /// on the board, but not yet in the arithmetic.
+    var isUnderDeliberation: Bool {
+        guard let endsAt = deliberationEndsAt else { return false }
+        return Date() < endsAt
+    }
+
+    /// Time left in the deliberation window, e.g. "1d 4h" or "3h 20m".
+    var deliberationCountdown: String? {
+        guard let endsAt = deliberationEndsAt else { return nil }
+        let remaining = endsAt.timeIntervalSinceNow
+        guard remaining > 0 else { return nil }
+        let minutes = Int(ceil(remaining / 60))
+        let days = minutes / (24 * 60)
+        let hours = (minutes % (24 * 60)) / 60
+        let mins = minutes % 60
+        if days > 0 { return "\(days)d \(hours)h" }
+        if hours > 0 { return "\(hours)h \(mins)m" }
+        return "\(mins)m"
+    }
 
     /// Deferred commitments return to the board when their target week arrives.
     var isActiveThisWeek: Bool {
@@ -218,9 +292,11 @@ struct Commitment: Identifiable, Codable, Hashable {
             return true
         }
     }
-/// Hours the team took back with this decision.
+/// Hours the team took back with this decision. Decisions inside the
+    /// deliberation window reclaim nothing — those hours never counted.
     var hoursReclaimed: Double {
         guard let res = resolution else { return 0 }
+        if res.duringDeliberation { return 0 }
         switch res.type {
         case .dropped: return estimatedHours
         case .deferred: return estimatedHours

@@ -129,7 +129,26 @@ final class CapacityStore: ObservableObject {
     }
 
     var availableHours: Double { members.reduce(0) { $0 + $1.weeklyHours } }
-    var committedHours: Double { activeCommitments.reduce(0) { $0 + $1.estimatedHours } }
+
+    /// Committed hours: everything on the board except commitments still inside
+    /// their 48-hour deliberation window — work that was never defined has not
+    /// entered the arithmetic yet.
+    var committedHours: Double {
+        activeCommitments
+            .filter { !$0.isUnderDeliberation }
+            .reduce(0) { $0 + $1.estimatedHours }
+    }
+
+    /// Commitments still deliberating: on the board, not yet in the arithmetic.
+    var deliberatingCommitments: [Commitment] {
+        activeCommitments.filter(\.isUnderDeliberation)
+    }
+
+    /// Hours sitting in commitments that are still deliberating.
+    var deliberatingHours: Double {
+        deliberatingCommitments.reduce(0) { $0 + $1.estimatedHours }
+    }
+
     var commitmentDebt: Double { committedHours - effectiveAvailableHours }
     var isOverCapacity: Bool { commitmentDebt > 0.001 }
 
@@ -463,6 +482,11 @@ final class CapacityStore: ObservableObject {
         guard !toAdd.title.isEmpty, toAdd.estimatedHours > 0 else { return }
         if toAdd.project.isEmpty { toAdd.project = "Unassigned" }
         toAdd.updatedAt = Date()
+        // Every new commitment enters the board under deliberation: 48 hours
+        // before it counts toward the debt, in which it can be declined cost-free.
+        if toAdd.deliberationEndsAt == nil {
+            toAdd.deliberationEndsAt = toAdd.createdAt.addingTimeInterval(Commitment.deliberationWindow)
+        }
         commitments.append(toAdd)
         // One In, One Out: the new commitment replaces one the team already let go this week.
         checkOneInOneOut()
@@ -589,16 +613,23 @@ final class CapacityStore: ObservableObject {
         newHours: Double? = nil
     ) {
         guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
+        let wasUnderDeliberation = commitments[index].isUnderDeliberation
         let previous = commitments[index].estimatedHours
         if type == .reduced, let hours = newHours, hours > 0 {
             commitments[index].estimatedHours = hours
         }
+        // A resolve inside the deliberation window is cost-free: those hours
+        // never counted toward the debt, so the decision reclaims nothing.
         commitments[index].resolution = Resolution(
             type: type,
             previousHours: type == .reduced ? previous : nil,
             targetWeekStart: type == .deferred ? targetWeekStart : nil,
-            newHours: type == .reduced ? newHours : nil
+            newHours: type == .reduced ? newHours : nil,
+            duringDeliberation: wasUnderDeliberation
         )
+        if type == .dropped, wasUnderDeliberation {
+            commitments[index].resolution?.note = "Declined during deliberation. It never existed, legally."
+        }
         commitments[index].updatedAt = Date()
         switch type {
         case .reduced:
@@ -607,8 +638,13 @@ final class CapacityStore: ObservableObject {
         case .deferred:
             award(.deadlineMeetsReality)
         case .dropped:
-            checkOneInOneOut()
-            recordDroppedEntry(commitments[index])
+            // A deliberation-period drop is not a let-go for the ledger:
+            // the work never existed, so there is nothing to guard against
+            // creeping back and nothing the team gave up.
+            if !wasUnderDeliberation {
+                checkOneInOneOut()
+                recordDroppedEntry(commitments[index])
+            }
         }
         // If the decisions brought the plan inside stated capacity, that counts.
         checkWithinPaidHours()
