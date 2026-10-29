@@ -180,6 +180,22 @@ final class CapacityStore: ObservableObject {
     var commitmentDebt: Double { committedHours - effectiveAvailableHours }
     var isOverCapacity: Bool { commitmentDebt > 0.001 }
 
+    // MARK: - Deferral pile (deferred work tends to quietly become permanent)
+
+    /// Work parked in the deferral pile: deferred to a week that hasn't
+    /// arrived yet. The pile keeps "later" visible so it stays a decision
+    /// the team can still make — not an accident the calendar absorbed.
+    var deferredPile: [Commitment] {
+        commitments
+            .filter(\.isParkedInDeferralPile)
+            .sorted { ($0.resolution?.targetWeekStart ?? .distantPast) < ($1.resolution?.targetWeekStart ?? .distantPast) }
+    }
+
+    /// Hours parked with the deferral pile.
+    var deferredPileHours: Double {
+        deferredPile.reduce(0) { $0 + $1.estimatedHours }
+    }
+
     // MARK: - Meeting tax
 
     /// Meetings logged during the current week.
@@ -815,6 +831,9 @@ final class CapacityStore: ObservableObject {
             award(.scopeCreepContained)
             checkOneInOneOut()
         case .deferred:
+            // The deferral pile counts each time the team parks this work —
+            // deferred twice is a fact the board will state, drier.
+            commitments[index].deferredCount += 1
             award(.deadlineMeetsReality)
         case .dropped:
             // A deliberation-period drop is not a let-go for the ledger:

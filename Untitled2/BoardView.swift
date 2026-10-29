@@ -55,6 +55,7 @@ struct BoardView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     CapacityCard(store: store, maxScale: maxScale)
+                    DeferralPileCard(store: store)
                     HeroicsAlertCard(store: store)
                     MeetingTaxCard(store: store)
                     InvisibleWorkCard(store: store)
@@ -597,6 +598,20 @@ struct CommitmentRow: View {
                     }
                 }
 
+                // Deferred twice is not an accident. The badge states the fact
+                // in the driest tone available — gray, not alarm red.
+                if commitment.deferredCount >= 2 {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(deferralBadgeTitle)
+                            .font(.caption2.weight(.bold))
+                            .kerning(0.6)
+                            .foregroundStyle(.secondary)
+                        Text(deferralBadgeLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 if isLetterLocked {
                     letterLockedStatus
                 }
@@ -625,6 +640,18 @@ struct CommitmentRow: View {
     private var singlePointLine: String {
         let name = store.member(for: commitment.soleKnowledgeTag?.capableMemberIDs.first)?.name ?? "one"
         return "The \(commitment.title.lowercased()) lives in \(name)'s head. That head has PTO in May."
+    }
+
+    private var deferralBadgeTitle: String {
+        commitment.deferredCount == 2
+            ? "DEFERRED TWICE"
+            : "DEFERRED \(commitment.deferredCount) TIMES"
+    }
+
+    private var deferralBadgeLine: String {
+        commitment.deferredCount == 2
+            ? "Twice parked. The calendar is now a suggestion."
+            : "Parked \(commitment.deferredCount) times. The calendar gave up keeping score."
     }
 
     // The letter of the agreement: while any agreement's scope is locked, a
@@ -707,6 +734,138 @@ struct EmptyBoardCard: View {
         .padding(.vertical, 32)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}
+
+// MARK: - Deferral pile (deferred work tends to quietly become permanent)
+
+/// A collapsed summary under the capacity card — the count of parked
+/// commitments and their combined hours — that expands inline into the
+/// parked list. Each row opens the existing review flow, where the team can
+/// drop it, defer it again, or shrink it. Vanishes when the pile is empty.
+struct DeferralPileCard: View {
+    @ObservedObject var store: CapacityStore
+    @State private var isExpanded = false
+
+    private var summary: String {
+        let count = store.deferredPile.count
+        let noun = count == 1 ? "deferred commitment" : "deferred commitments"
+        return "\(count) \(noun), \(store.formatHours(store.deferredPileHours))h parked."
+    }
+
+    var body: some View {
+        if !store.deferredPile.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.2)) { isExpanded.toggle() }
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: "archivebox")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundStyle(.indigo)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.indigo.opacity(0.12)))
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("DEFERRAL PILE")
+                                .font(.caption.weight(.bold))
+                                .kerning(0.8)
+                                .foregroundStyle(.indigo)
+                            Text(summary)
+                                .font(.footnote)
+                                .foregroundStyle(.primary)
+                            Text("Deferred work quietly becomes permanent. This pile keeps it loud.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(isExpanded ? 180 : 0))
+                    }
+                    .padding(14)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Deferral pile: \(summary)")
+                .accessibilityHint(isExpanded ? "Collapses the pile." : "Expands the list of parked commitments.")
+
+                if isExpanded {
+                    VStack(spacing: 0) {
+                        ForEach(Array(store.deferredPile.enumerated()), id: \.element.id) { index, commitment in
+                            NavigationLink {
+                                CommitmentReviewView(store: store, commitmentID: commitment.id)
+                            } label: {
+                                DeferralPileRow(store: store, commitment: commitment)
+                            }
+                            .buttonStyle(.plain)
+
+                            if index != store.deferredPile.count - 1 {
+                                Divider().padding(.leading, 60)
+                            }
+                        }
+                    }
+                    .padding(.bottom, 6)
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+        }
+    }
+}
+
+/// One parked commitment. Parked until the week it was deferred to arrives;
+/// deferred twice earns the small, dry chip.
+struct DeferralPileRow: View {
+    @ObservedObject var store: CapacityStore
+    let commitment: Commitment
+
+    private var parkedLabel: String {
+        let week = commitment.resolution?.targetWeekStart ?? Date()
+        return "Parked until \(WeekClock.weekStart(from: week).formatted(.dateTime.month().day()))"
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(store.member(for: commitment.ownerID)?.initials ?? "—")
+                .font(.caption.weight(.bold))
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Color.indigo.opacity(0.12)))
+                .foregroundStyle(.indigo)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(commitment.title)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    Text("\(store.formatHours(commitment.estimatedHours))h")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.indigo)
+                    Text(parkedLabel)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if commitment.deferredCount >= 2 {
+                        Text("Deferred twice")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+
+            Image(systemName: "chevron.right")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }
 

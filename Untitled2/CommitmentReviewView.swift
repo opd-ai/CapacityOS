@@ -22,6 +22,12 @@ struct CommitmentReviewView: View {
         store.commitments.first { $0.id == commitmentID }
     }
 
+    /// A parked item stays decidable: the deferral pile exists so "later"
+    /// can be dropped, deferred again, or shrunk — not just admired.
+    private var isParked: Bool {
+        commitment?.isParkedInDeferralPile == true
+    }
+
     var body: some View {
         Group {
             if let commitment {
@@ -503,9 +509,15 @@ struct CommitmentReviewView: View {
                 .font(.title3.weight(.semibold))
 
             if !store.isOverCapacity {
-                Text("The plan fits within paid hours. Enjoy it while it lasts — decisions unlock the moment it doesn't.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                if isParked {
+                    Text("This one is parked in the deferral pile, so its decision stays open: drop it, defer it again, or shrink it whenever the team decides.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    Text("The plan fits within paid hours. Enjoy it while it lasts — decisions unlock the moment it doesn't.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             HStack(spacing: 10) {
@@ -513,7 +525,7 @@ struct CommitmentReviewView: View {
                     title: "Drop",
                     icon: "xmark",
                     isSelected: decision == .dropped,
-                    isEnabled: store.isOverCapacity
+                    isEnabled: store.isOverCapacity || isParked
                 ) {
                     withAnimation { decision = .dropped }
                 }
@@ -521,7 +533,7 @@ struct CommitmentReviewView: View {
                     title: "Defer",
                     icon: "calendar.badge.clock",
                     isSelected: decision == .deferred,
-                    isEnabled: store.isOverCapacity
+                    isEnabled: store.isOverCapacity || isParked
                 ) {
                     withAnimation { decision = .deferred }
                 }
@@ -529,7 +541,7 @@ struct CommitmentReviewView: View {
                     title: "Reduce Scope",
                     icon: "slider.horizontal.3",
                     isSelected: decision == .reduced,
-                    isEnabled: store.isOverCapacity
+                    isEnabled: store.isOverCapacity || isParked
                 ) {
                     withAnimation { decision = .reduced }
                 }
@@ -617,7 +629,7 @@ struct CommitmentReviewView: View {
     }
 
     private func canRecord(_ commitment: Commitment) -> Bool {
-        guard store.isOverCapacity, decision != nil else { return false }
+        guard store.isOverCapacity || isParked, decision != nil else { return false }
         if decision == .reduced && newHours >= commitment.estimatedHours { return false }
         return true
     }

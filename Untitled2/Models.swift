@@ -251,6 +251,9 @@ struct Commitment: Identifiable, Codable, Hashable {
     var soleKnowledgeTag: SoleKnowledgeTag?
     /// The quiet 'and also' extras attached to this scope over time.
     var scopeExtras: [ScopeExtra] = []
+    /// How many times the team has parked this work in the deferral pile.
+    /// Deferred twice is not an accident — the board says so, drier.
+    var deferredCount: Int = 0
 
     /// Work that was never defined gets 48 hours in which it can be declined
     /// cost-free — it does not count toward the debt until the window lapses.
@@ -260,7 +263,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         case id, title, project, ownerID, estimatedHours, dueDate, outcome
         case createdAt, updatedAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
         case channelOfRecord, clarifications, deliberationEndsAt, soleKnowledgeTag
-        case scopeExtras
+        case scopeExtras, deferredCount
     }
 
     init(
@@ -281,7 +284,8 @@ struct Commitment: Identifiable, Codable, Hashable {
         clarifications: [ClarificationQuestion] = [],
         deliberationEndsAt: Date? = nil,
         soleKnowledgeTag: SoleKnowledgeTag? = nil,
-        scopeExtras: [ScopeExtra] = []
+        scopeExtras: [ScopeExtra] = [],
+        deferredCount: Int = 0
     ) {
         self.id = id
         self.title = title
@@ -301,6 +305,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         self.deliberationEndsAt = deliberationEndsAt
         self.soleKnowledgeTag = soleKnowledgeTag
         self.scopeExtras = scopeExtras
+        self.deferredCount = deferredCount
     }
 
     init(from decoder: Decoder) throws {
@@ -323,6 +328,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         deliberationEndsAt = try c.decodeIfPresent(Date.self, forKey: .deliberationEndsAt)
         soleKnowledgeTag = try c.decodeIfPresent(SoleKnowledgeTag.self, forKey: .soleKnowledgeTag)
         scopeExtras = try c.decodeIfPresent([ScopeExtra].self, forKey: .scopeExtras) ?? []
+        deferredCount = try c.decodeIfPresent(Int.self, forKey: .deferredCount) ?? 0
     }
 
     /// Questions still waiting for an answer — the commitment is Pending clarification.
@@ -378,6 +384,14 @@ struct Commitment: Identifiable, Codable, Hashable {
         case .reduced:
             return true
         }
+    }
+
+    /// Parked in the deferral pile: deferred to a week that hasn't arrived yet.
+    /// The pile keeps "later" visible so it can still become a decision.
+    var isParkedInDeferralPile: Bool {
+        guard let res = resolution, res.type == .deferred,
+              let target = res.targetWeekStart else { return false }
+        return WeekClock.weekStart() < WeekClock.weekStart(from: target)
     }
 /// Hours the team took back with this decision. Decisions inside the
     /// deliberation window reclaim nothing — those hours never counted.
