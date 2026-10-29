@@ -91,6 +91,301 @@ struct SynergyMeterCard: View {
     }
 }
 
+// MARK: - Customizable fake metrics
+
+/// The team's fake corporate metrics, shown on the board: renamed and authored by
+/// the team, fed by real team data, and required for nothing. The defaults read
+/// fine on their own.
+struct FakeMetricsCard: View {
+    @ObservedObject var store: CapacityStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "chart.bar")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.indigo)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Color.indigo.opacity(0.12)))
+
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("TEAM METRICS")
+                        .font(.caption.weight(.bold))
+                        .kerning(0.8)
+                        .foregroundStyle(.secondary)
+                    Text("numbers with full autonomy from meaning")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer(minLength: 8)
+            }
+
+            VStack(spacing: 0) {
+                ForEach(Array(store.fakeMetrics.enumerated()), id: \.element.id) { index, metric in
+                    FakeMetricRow(store: store, metric: metric)
+                    if index < store.fakeMetrics.count - 1 {
+                        Divider().padding(.leading, 32)
+                    }
+                }
+            }
+        }
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One metric line: its name and tagline, with the live value from its real feed.
+struct FakeMetricRow: View {
+    @ObservedObject var store: CapacityStore
+    let metric: FakeMetric
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: metric.feed.icon)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.indigo)
+                .frame(width: 22)
+                .padding(.top, 1)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(metric.name)
+                    .font(.footnote.weight(.semibold))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let tagline = metric.tagline, !tagline.isEmpty {
+                    Text(tagline)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Spacer(minLength: 12)
+
+            Text(store.fakeMetricValue(for: metric.feed))
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(metric.feed == .hoursReclaimed ? .green : .indigo)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
+    }
+}
+
+// MARK: - Fake metrics editor
+
+/// Where the team renames and authors its fake corporate metrics, and chooses
+/// which real team data feeds each. Nothing here is required.
+struct FakeMetricsEditorView: View {
+    @ObservedObject var store: CapacityStore
+
+    @State private var showAdd = false
+    @State private var editingMetric: FakeMetric?
+
+    var body: some View {
+        Form {
+            if store.hasCustomizedMetrics {
+                Section {
+                    ForEach(store.customMetrics) { metric in
+                        Button {
+                            editingMetric = metric
+                        } label: {
+                            FakeMetricRow(store: store, metric: metric)
+                        }
+                        .buttonStyle(.plain)
+                        .swipeActions {
+                            Button(role: .destructive) {
+                                store.removeFakeMetric(metric)
+                            } label: {
+                                Label("Remove", systemImage: "trash")
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Team metrics")
+                } footer: {
+                    Text("Tap a metric to rename it, edit its tagline, or rewire it to different team data. Swipe to remove one.")
+                }
+
+                Section {
+                    Button(role: .destructive) {
+                        store.resetFakeMetrics()
+                    } label: {
+                        Label("Reset to Defaults", systemImage: "arrow.counterclockwise")
+                    }
+                } footer: {
+                    Text("Removing everything brings back the built-in metrics.")
+                }
+            } else {
+                Section {
+                    ForEach(FakeMetric.defaults) { metric in
+                        FakeMetricRow(store: store, metric: metric)
+                    }
+                    Button {
+                        store.setFakeMetrics(FakeMetric.defaults)
+                    } label: {
+                        Label("Edit Defaults", systemImage: "pencil")
+                    }
+                } header: {
+                    Text("Built-in defaults")
+                } footer: {
+                    Text("Nothing is required — the board and recap read fine without any of this. Edit the defaults, or author a metric of your own.")
+                }
+            }
+
+            Section {
+                Button {
+                    showAdd = true
+                } label: {
+                    Label("Author a Metric", systemImage: "plus.circle")
+                }
+            } header: {
+                Text("Author your own")
+            } footer: {
+                Text("Name it in the corporate register, pick the real team data that feeds it, and it appears on the board and the recap.")
+            }
+
+            Section {
+                ForEach(FakeMetricFeed.allCases) { feed in
+                    HStack(spacing: 12) {
+                        Image(systemName: feed.icon)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.indigo)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.indigo.opacity(0.12)))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(feed.displayName)
+                                .font(.subheadline.weight(.medium))
+                            Text(feed.feedDescription)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            } header: {
+                Text("What can feed a metric")
+            } footer: {
+                Text("Every feed is team-level: no individual performance scores, no streaks, and nothing leaves the team space.")
+            }
+        }
+        .navigationTitle("Fake Metrics")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showAdd = true
+                } label: {
+                    Image(systemName: "plus")
+                }
+            }
+        }
+        .sheet(isPresented: $showAdd) {
+            FakeMetricEditView(store: store)
+        }
+        .sheet(item: $editingMetric) { metric in
+            FakeMetricEditView(store: store, metric: metric)
+        }
+    }
+}
+
+// MARK: - Metric edit sheet
+
+struct FakeMetricEditView: View {
+    @ObservedObject var store: CapacityStore
+    @Environment(\.dismiss) private var dismiss
+
+    let isNewMetric: Bool
+
+    @State private var name: String
+    @State private var feed: FakeMetricFeed
+    @State private var tagline: String
+
+    init(store: CapacityStore, metric: FakeMetric? = nil) {
+        self.store = store
+        isNewMetric = metric == nil
+        _name = State(initialValue: metric?.name ?? "")
+        _feed = State(initialValue: metric?.feed ?? .hoursReclaimed)
+        _tagline = State(initialValue: metric?.tagline ?? "")
+    }
+
+    private var canSave: Bool {
+        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("e.g. Unnecessary Deliverables Avoided", text: $name)
+                        .font(.headline)
+                } header: {
+                    Text("Metric name")
+                }
+
+                Section {
+                    Picker("Fed by", selection: $feed) {
+                        ForEach(FakeMetricFeed.allCases) { feed in
+                            Text(feed.displayName).tag(feed)
+                        }
+                    }
+                    HStack {
+                        Text("Current value")
+                        Spacer()
+                        Text(store.fakeMetricValue(for: feed))
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(.green)
+                    }
+                } header: {
+                    Text("What feeds it")
+                } footer: {
+                    Text("\(feed.feedDescription) The value updates as the team's real data changes.")
+                }
+
+                Section {
+                    TextField("Optional one-liner shown under the name", text: $tagline, axis: .vertical)
+                } header: {
+                    Text("Tagline")
+                } footer: {
+                    Text("e.g. 'Measured in hours the plan pretended didn't exist.'")
+                }
+
+                Section {
+                    Text("Fake by design, fed by real team data. It measures nothing, rewards no one individually, and never leaves the team space.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .navigationTitle(isNewMetric ? "New Metric" : "Edit Metric")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        let trimmedTagline = tagline.trimmingCharacters(in: .whitespacesAndNewlines)
+                        store.upsertFakeMetric(
+                            FakeMetric(
+                                name: name,
+                                feed: feed,
+                                tagline: trimmedTagline.isEmpty ? nil : trimmedTagline
+                            )
+                        )
+                        dismiss()
+                    }
+                    .disabled(!canSave)
+                }
+            }
+        }
+        .presentationDetents([.large])
+    }
+}
+
 // MARK: - Heroics alert
 
 /// A deadpan warning when the plan depends on unpaid overtime: committed hours far

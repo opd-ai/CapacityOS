@@ -16,6 +16,7 @@ final class CapacityStore: ObservableObject {
     @Published private(set) var meetingEntries: [MeetingEntry] = []
     @Published private(set) var invisibleWorkEntries: [InvisibleWorkEntry] = []
     @Published private(set) var agreements: [Agreement] = []
+    @Published private(set) var customMetrics: [FakeMetric] = []
     @Published private(set) var isSetUp: Bool = false
 
     private struct SavedState: Codable {
@@ -29,8 +30,9 @@ final class CapacityStore: ObservableObject {
         var meetingEntries: [MeetingEntry]?
         var invisibleWorkEntries: [InvisibleWorkEntry]?
         var agreements: [Agreement]?
+        var customMetrics: [FakeMetric]?
 
-        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement]) {
+        init(teamName: String, members: [TeamMember], commitments: [Commitment], isSetUp: Bool, achievements: [EarnedAchievement], weekRecords: [WeekRecord], notDoingEntries: [NotDoingEntry], meetingEntries: [MeetingEntry], invisibleWorkEntries: [InvisibleWorkEntry], agreements: [Agreement], customMetrics: [FakeMetric]) {
             self.teamName = teamName
             self.members = members
             self.commitments = commitments
@@ -41,6 +43,7 @@ final class CapacityStore: ObservableObject {
             self.meetingEntries = meetingEntries
             self.invisibleWorkEntries = invisibleWorkEntries
             self.agreements = agreements
+            self.customMetrics = customMetrics
         }
 
         init(from decoder: Decoder) throws {
@@ -55,6 +58,7 @@ final class CapacityStore: ObservableObject {
             meetingEntries = try c.decodeIfPresent([MeetingEntry].self, forKey: .meetingEntries) ?? []
             invisibleWorkEntries = try c.decodeIfPresent([InvisibleWorkEntry].self, forKey: .invisibleWorkEntries) ?? []
             agreements = try c.decodeIfPresent([Agreement].self, forKey: .agreements) ?? []
+            customMetrics = try c.decodeIfPresent([FakeMetric].self, forKey: .customMetrics) ?? []
         }
     }
 
@@ -72,6 +76,7 @@ final class CapacityStore: ObservableObject {
             meetingEntries = saved.meetingEntries ?? []
             invisibleWorkEntries = saved.invisibleWorkEntries ?? []
             agreements = saved.agreements ?? []
+            customMetrics = saved.customMetrics ?? []
             isSetUp = saved.isSetUp
         }
         refreshWeekSnapshot()
@@ -252,6 +257,63 @@ final class CapacityStore: ObservableObject {
     var heroicsDetected: Bool {
         guard isOverCapacity, !overdueCommitments.isEmpty else { return false }
         return commitmentDebt > max(8, effectiveAvailableHours * 0.25)
+    }
+
+    // MARK: - Customizable fake metrics
+
+    /// The fake corporate metrics shown on the board and recap: the team's authored
+    /// set, or the built-in defaults so nothing is required.
+    var fakeMetrics: [FakeMetric] {
+        customMetrics.isEmpty ? FakeMetric.defaults : customMetrics
+    }
+
+    /// Whether the team has customized the metrics (the defaults are shown otherwise).
+    var hasCustomizedMetrics: Bool { !customMetrics.isEmpty }
+
+    /// The live value a metric shows, derived from the real team data that feeds it.
+    func fakeMetricValue(for feed: FakeMetricFeed) -> String {
+        switch feed {
+        case .hoursReclaimed:
+            let hours = commitments.reduce(0) { $0 + $1.hoursReclaimed }
+            return hours > 0 ? "−\(formatHours(hours))h" : "0h"
+        case .notDoingEntries:
+            return "\(notDoingEntries.count)"
+        case .agreementsHeld:
+            let held = agreements.filter { currentWeekCheckIn(for: $0)?.answer == .held }.count
+            return agreements.isEmpty ? "0" : "\(held)/\(agreements.count)"
+        }
+    }
+
+    /// Creates or updates one authored metric.
+    func upsertFakeMetric(_ metric: FakeMetric) {
+        let name = metric.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        var updated = metric
+        updated.name = name
+        if let index = customMetrics.firstIndex(where: { $0.id == metric.id }) {
+            customMetrics[index] = updated
+        } else {
+            customMetrics.append(updated)
+        }
+        save()
+    }
+
+    /// Removes an authored metric (a decision made by the team itself).
+    func removeFakeMetric(_ metric: FakeMetric) {
+        customMetrics.removeAll { $0.id == metric.id }
+        save()
+    }
+
+    /// Replaces the whole set — used by "Edit Defaults" and the editor's reset.
+    func setFakeMetrics(_ metrics: [FakeMetric]) {
+        customMetrics = metrics.filter { !$0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        save()
+    }
+
+    /// Back to the built-ins: deleting everything shows the defaults again.
+    func resetFakeMetrics() {
+        customMetrics = []
+        save()
     }
 
     var projectNames: [String] {
@@ -526,6 +588,13 @@ final class CapacityStore: ObservableObject {
 
     // MARK: - Persistence (local to this device's team space only)
 
+    /// Shared small-number formatting for metric values.
+    func formatHours(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(Int(value))
+            : String(format: "%.1f", value)
+    }
+
     private func save() {
         let state = SavedState(
             teamName: teamName,
@@ -537,7 +606,8 @@ final class CapacityStore: ObservableObject {
             notDoingEntries: notDoingEntries,
             meetingEntries: meetingEntries,
             invisibleWorkEntries: invisibleWorkEntries,
-            agreements: agreements
+            agreements: agreements,
+            customMetrics: customMetrics
         )
         if let data = try? JSONEncoder().encode(state) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)

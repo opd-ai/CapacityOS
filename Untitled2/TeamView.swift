@@ -80,6 +80,18 @@ struct TeamView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        FakeMetricsEditorView(store: store)
+                    } label: {
+                        Label("Customize Fake Metrics", systemImage: "chart.bar")
+                    }
+                } header: {
+                    Text("Fake Corporate Metrics")
+                } footer: {
+                    Text("Rename the built-ins or author metrics of your own — 'Heroics Prevented', 'Hours Returned to Humanity' — and choose which real team data feeds each. Defaults are provided; nothing is required.")
+                }
+
+                Section {
                     HStack {
                         Text("Team Name")
                         Spacer()

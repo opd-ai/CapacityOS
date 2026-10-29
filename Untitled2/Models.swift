@@ -438,6 +438,93 @@ struct EarnedAchievement: Codable, Hashable, Identifiable {
     var id: String { type.rawValue }
 }
 
+// MARK: - Customizable fake metrics
+
+/// The real team data a fake corporate metric is fed by. Every feed is collective:
+/// no individual performance scores, ever.
+enum FakeMetricFeed: String, Codable, CaseIterable, Identifiable {
+    case hoursReclaimed
+    case notDoingEntries
+    case agreementsHeld
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .hoursReclaimed: return "Hours reclaimed"
+        case .notDoingEntries: return "Not-doing entries"
+        case .agreementsHeld: return "Agreements held"
+        }
+    }
+
+    var feedDescription: String {
+        switch self {
+        case .hoursReclaimed: return "Hours taken back by drops, defers, and de-scopes."
+        case .notDoingEntries: return "Work on the team's not-doing list."
+        case .agreementsHeld: return "Agreements checked 'held' this week."
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .hoursReclaimed: return "arrow.down.circle"
+        case .notDoingEntries: return "list.slash"
+        case .agreementsHeld: return "handshake"
+        }
+    }
+}
+
+/// A fake corporate metric authored by the team: a name, the real team data that
+/// feeds it, and an optional tagline. Pure decoration — it measures nothing,
+/// rewards no one individually, and never leaves the team space.
+struct FakeMetric: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var name: String
+    var feed: FakeMetricFeed
+    var tagline: String?
+    var createdAt: Date = Date()
+
+    /// The built-in metrics shown until the team authors its own. Nothing is required.
+    static let defaults: [FakeMetric] = [
+        FakeMetric(
+            name: "Hours Returned to Humanity",
+            feed: .hoursReclaimed,
+            tagline: "Arithmetic the plan pretended didn't exist."
+        ),
+        FakeMetric(
+            name: "Unnecessary Deliverables Avoided",
+            feed: .notDoingEntries,
+            tagline: "Work the team stopped on purpose."
+        ),
+        FakeMetric(
+            name: "Heroics Prevented",
+            feed: .agreementsHeld,
+            tagline: "Rules held, overtime averted on paper."
+        )
+    ]
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, feed, tagline, createdAt
+    }
+
+    init(id: UUID = UUID(), name: String, feed: FakeMetricFeed, tagline: String? = nil, createdAt: Date = Date()) {
+        self.id = id
+        self.name = name
+        self.feed = feed
+        self.tagline = tagline
+        self.createdAt = createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        feed = try c.decode(FakeMetricFeed.self, forKey: .feed)
+        tagline = try c.decodeIfPresent(String.self, forKey: .tagline)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+    }
+}
+
 extension Color {
     static let overload = Color(red: 0.86, green: 0.33, blue: 0.27)
 }

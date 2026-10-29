@@ -22,6 +22,7 @@ struct BoardView: View {
                     MeetingTaxCard(store: store)
                     InvisibleWorkCard(store: store)
                     SynergyMeterCard(store: store)
+                    FakeMetricsCard(store: store)
                     bareMinimumBanner
                     insightsSection
                     commitmentsSection

@@ -16,6 +16,7 @@ struct WeeklyRecapView: View {
         ScrollView {
             VStack(spacing: 20) {
                 statCards
+                fakeMetricsSection
                 debtChart
                 if !store.invisibleWorkEntries.isEmpty {
                     invisibleWorkSection
@@ -56,6 +57,59 @@ struct WeeklyRecapView: View {
                 color: store.isOverCapacity ? .overload : .green,
                 icon: "gauge.with.dots.needle.50percent"
             )
+        }
+    }
+
+    // MARK: - Fake corporate metrics
+
+    private var fakeMetricsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Team Metrics")
+                .font(.title3.weight(.semibold))
+                .padding(.leading, 4)
+
+            VStack(spacing: 0) {
+                ForEach(Array(store.fakeMetrics.enumerated()), id: \.element.id) { index, metric in
+                    HStack(alignment: .top, spacing: 12) {
+                        Image(systemName: metric.feed.icon)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.indigo)
+                            .frame(width: 30, height: 30)
+                            .background(Circle().fill(Color.indigo.opacity(0.12)))
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(metric.name)
+                                .font(.subheadline.weight(.medium))
+                                .fixedSize(horizontal: false, vertical: true)
+                            if let tagline = metric.tagline, !tagline.isEmpty {
+                                Text(tagline)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        Spacer()
+
+                        Text(store.fakeMetricValue(for: metric.feed))
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(metric.feed == .hoursReclaimed ? .green : .indigo)
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 12)
+
+                    if index < store.fakeMetrics.count - 1 {
+                        Divider().padding(.leading, 58)
+                    }
+                }
+            }
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+
+            Text("Named and authored by \(store.teamName). Fed by real team data; measures nothing. It stays with the team.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.leading, 4)
         }
     }
 
