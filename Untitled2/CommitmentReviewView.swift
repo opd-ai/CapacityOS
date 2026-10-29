@@ -1,0 +1,355 @@
+//
+//  CommitmentReviewView.swift
+//  Untitled2
+//
+
+import SwiftUI
+
+struct CommitmentReviewView: View {
+    @ObservedObject var store: CapacityStore
+    let commitmentID: UUID
+    @Environment(\.dismiss) private var dismiss
+
+    @State private var decision: ResolutionType?
+    @State private var deferWeeks = 1
+    @State private var newHours = 0.0
+
+    private var commitment: Commitment? {
+        store.commitments.first { $0.id == commitmentID }
+    }
+
+    var body: some View {
+        Group {
+            if let commitment {
+                ScrollView {
+                    VStack(spacing: 20) {
+                        detailCard(commitment)
+                        flagSection(commitment)
+                        decisionSection(commitment)
+                    }
+                    .padding(.horizontal)
+                    .padding(.bottom, 24)
+                }
+                .background(Color(.systemGroupedBackground))
+                .onAppear {
+                    newHours = max(0.5, commitment.estimatedHours / 2)
+                }
+            } else {
+                Text("This commitment is no longer on the board.")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Commitment Review")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    // MARK: - Details
+
+    private func detailCard(_ commitment: Commitment) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(commitment.project.uppercased())
+                .font(.caption.weight(.semibold))
+                .kerning(0.6)
+                .foregroundStyle(.secondary)
+
+            Text(commitment.title)
+                .font(.title2.weight(.semibold))
+
+            HStack(spacing: 12) {
+                Text(store.member(for: commitment.ownerID)?.initials ?? "—")
+                    .font(.caption.weight(.bold))
+                    .frame(width: 34, height: 34)
+                    .background(Circle().fill(Color.indigo.opacity(0.12)))
+                    .foregroundStyle(.indigo)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Added by \(store.member(for: commitment.ownerID)?.name ?? "the team")")
+                        .font(.subheadline.weight(.medium))
+                    Text("On the board for \(WeekClock.daysOnBoard(since: commitment.createdAt)) days")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack(spacing: 8) {
+                DetailPill(
+                    icon: "clock",
+                    text: "\(formatHours(commitment.estimatedHours))h",
+                    color: .indigo
+                )
+                DetailPill(
+                    icon: "calendar",
+                    text: dueLabel(commitment),
+                    color: WeekClock.daysUntil(commitment.dueDate) < 3 ? .overload : .indigo
+                )
+            }
+
+            if !commitment.outcome.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("EXPECTED OUTCOME")
+                        .font(.caption2.weight(.semibold))
+                        .kerning(0.6)
+                        .foregroundStyle(.secondary)
+                    Text("“\(commitment.outcome)”")
+                        .font(.subheadline)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.indigo.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+    }
+
+    private func dueLabel(_ commitment: Commitment) -> String {
+        let days = WeekClock.daysUntil(commitment.dueDate)
+        if days < 0 { return "Overdue" }
+        if days == 0 { return "Due today" }
+        if days == 1 { return "Due tomorrow" }
+        return "Due \(commitment.dueDate.formatted(.dateTime.month().day()))"
+    }
+
+    // MARK: - Flags
+
+    private func flagSection(_ commitment: Commitment) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Team Flags")
+                .font(.title3.weight(.semibold))
+
+            HStack(spacing: 10) {
+                FlagChip(
+                    label: "Estimate unrealistic",
+                    count: commitment.estimateFlags
+                ) {
+                    store.toggleFlag(commitmentID: commitment.id, isEstimate: true)
+                }
+                FlagChip(
+                    label: "Deadline unrealistic",
+                    count: commitment.deadlineFlags
+                ) {
+                    store.toggleFlag(commitmentID: commitment.id, isEstimate: false)
+                }
+            }
+
+            Text("Flagging is visible to the team only.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+
+    // MARK: - Decision
+
+    private func decisionSection(_ commitment: Commitment) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Team Decision")
+                .font(.title3.weight(.semibold))
+
+            if !store.isOverCapacity {
+                Text("The plan currently fits within paid hours. Decisions to drop, defer, or reduce are recorded when it doesn't.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 10) {
+                DecisionCard(
+                    title: "Drop",
+                    icon: "xmark",
+                    isSelected: decision == .dropped,
+                    isEnabled: store.isOverCapacity
+                ) {
+                    withAnimation { decision = .dropped }
+                }
+                DecisionCard(
+                    title: "Defer",
+                    icon: "calendar.badge.clock",
+                    isSelected: decision == .deferred,
+                    isEnabled: store.isOverCapacity
+                ) {
+                    withAnimation { decision = .deferred }
+                }
+                DecisionCard(
+                    title: "Reduce Scope",
+                    icon: "slider.horizontal.3",
+                    isSelected: decision == .reduced,
+                    isEnabled: store.isOverCapacity
+                ) {
+                    withAnimation { decision = .reduced }
+                }
+            }
+
+            if decision == .deferred {
+                Picker("Target week", selection: $deferWeeks) {
+                    ForEach(1...12, id: \.self) { weeks in
+                        Text("Week of \(weekLabel(offset: weeks))")
+                            .tag(weeks)
+                    }
+                }
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(12)
+                .background(Color.indigo.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            if decision == .reduced {
+                HStack {
+                    Text("New Estimate")
+                        .font(.subheadline)
+                    Spacer()
+                    Stepper(value: $newHours, in: 0.5...(commitment.estimatedHours - 0.5), step: 0.5) {
+                        Text("\(formatHours(newHours)) h")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    .fixedSize()
+                }
+                .padding(12)
+                .background(Color.indigo.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            Button {
+                record(commitment)
+            } label: {
+                Text("Record Decision")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.indigo)
+            .disabled(!canRecord(commitment))
+
+            Text("Logged for the team. Nobody else.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+
+    private func canRecord(_ commitment: Commitment) -> Bool {
+        guard store.isOverCapacity, decision != nil else { return false }
+        if decision == .reduced && newHours >= commitment.estimatedHours { return false }
+        return true
+    }
+
+    private func record(_ commitment: Commitment) {
+        let targetWeek: Date? = decision == .deferred
+            ? Calendar.current.date(byAdding: .weekOfYear, value: deferWeeks, to: Date())
+            : nil
+        store.resolve(
+            commitment.id,
+            type: decision ?? .dropped,
+            targetWeekStart: targetWeek,
+            newHours: decision == .reduced ? newHours : nil
+        )
+        dismiss()
+    }
+
+    private func weekLabel(offset weeks: Int) -> String {
+        let date = Calendar.current.date(byAdding: .weekOfYear, value: weeks, to: Date()) ?? Date()
+        return WeekClock.weekStart(from: date).formatted(.dateTime.month().day())
+    }
+
+    private func formatHours(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(Int(value))
+            : String(format: "%.1f", value)
+    }
+}
+
+// MARK: - Supporting pieces
+
+struct DetailPill: View {
+    let icon: String
+    let text: String
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon)
+                .font(.caption2)
+            Text(text)
+                .font(.caption.weight(.semibold).monospacedDigit())
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(color.opacity(0.12)))
+        .foregroundStyle(color)
+    }
+}
+
+struct FlagChip: View {
+    let label: String
+    let count: Int
+    let action: () -> Void
+
+    private var isFlagged: Bool { count > 0 }
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                Image(systemName: isFlagged ? "flag.fill" : "flag")
+                    .font(.caption2)
+                Text(isFlagged ? "\(label) (\(count))" : label)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Capsule().fill(isFlagged ? Color.overload.opacity(0.14) : Color(.tertiarySystemFill)))
+            .overlay(
+                Capsule().strokeBorder(isFlagged ? Color.overload.opacity(0.5) : .clear, lineWidth: 1)
+            )
+            .foregroundStyle(isFlagged ? Color.overload : .secondary)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct DecisionCard: View {
+    let title: String
+    let icon: String
+    let isSelected: Bool
+    let isEnabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.body)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 14)
+                    .fill(isSelected ? Color.indigo.opacity(0.12) : Color(.tertiarySystemFill))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 14)
+                    .strokeBorder(isSelected ? Color.indigo : .clear, lineWidth: 1.5)
+            )
+            .foregroundStyle(isSelected ? .indigo : (isEnabled ? .primary : .secondary))
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+    }
+}

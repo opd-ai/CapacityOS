@@ -1,0 +1,306 @@
+//
+//  BoardView.swift
+//  Untitled2
+//
+
+import SwiftUI
+
+struct BoardView: View {
+    @ObservedObject var store: CapacityStore
+    @State private var showAddCommitment = false
+
+    private var maxScale: Double {
+        max(store.availableHours, store.committedHours, 1)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 20) {
+                    CapacityCard(store: store, maxScale: maxScale)
+                    commitmentsSection
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 24)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle(store.teamName.isEmpty ? "Weekly Capacity" : store.teamName)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        showAddCommitment = true
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                }
+            }
+            .sheet(isPresented: $showAddCommitment) {
+                AddCommitmentView(store: store)
+            }
+        }
+    }
+
+    private var commitmentsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Commitments")
+                .font(.title3.weight(.semibold))
+                .padding(.leading, 4)
+
+            let grouped = Dictionary(grouping: store.activeCommitments, by: \.project)
+            let projects = grouped.keys.sorted()
+
+            if projects.isEmpty {
+                EmptyBoardCard()
+            } else {
+                ForEach(projects, id: \.self) { project in
+                    let items = (grouped[project] ?? [])
+                        .sorted { $0.dueDate < $1.dueDate }
+                    VStack(alignment: .leading, spacing: 0) {
+                        HStack {
+                            Text(project.uppercased())
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .kerning(0.6)
+                            Spacer()
+                            Text("\(formatHours(items.reduce(0) { $0 + $1.estimatedHours }))h")
+                                .font(.caption.weight(.semibold).monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.bottom, 6)
+
+                        VStack(spacing: 0) {
+                            ForEach(items) { commitment in
+                                NavigationLink {
+                                    CommitmentReviewView(store: store, commitmentID: commitment.id)
+                                } label: {
+                                    CommitmentRow(store: store, commitment: commitment)
+                                }
+                                .buttonStyle(.plain)
+                                if commitment.id != items.last?.id {
+                                    Divider().padding(.leading, 62)
+                                }
+                            }
+                        }
+                        .background(Color(.secondarySystemGroupedBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 16))
+                        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+                    }
+                }
+            }
+        }
+    }
+
+    private func formatHours(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(Int(value))
+            : String(format: "%.1f", value)
+    }
+}
+
+// MARK: - Capacity card
+
+struct CapacityCard: View {
+    @ObservedObject var store: CapacityStore
+    let maxScale: Double
+
+    static var weekStartLabel: String {
+        WeekClock.weekStart().formatted(.dateTime.month().day())
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Week of \(Self.weekStartLabel)")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                    Text("Capacity Plan")
+                        .font(.title3.weight(.semibold))
+                }
+                Spacer()
+                StatusPill(isOverCapacity: store.isOverCapacity)
+            }
+
+            HStack(alignment: .firstTextBaseline) {
+                Text(store.commitmentDebt >= 0 ? "+" : "")
+                Text(formatDebt(abs(store.commitmentDebt)))
+                    .font(.system(size: 40, weight: .bold, design: .monospaced))
+                    .foregroundStyle(store.isOverCapacity ? Color.overload : .green)
+                Text("h")
+                    .font(.title2.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(store.isOverCapacity ? Color.overload : .green)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text("Commitment Debt")
+                        .font(.footnote.weight(.medium))
+                    Text("committed − available")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.leading, 4)
+            }
+
+            VStack(spacing: 10) {
+                CapacityBar(
+                    label: "Available Hours",
+                    hours: store.availableHours,
+                    maxScale: maxScale,
+                    color: .indigo
+                )
+                CapacityBar(
+                    label: "Committed Hours",
+                    hours: store.committedHours,
+                    maxScale: maxScale,
+                    color: store.isOverCapacity
+                        ? Color(red: 0.86, green: 0.33, blue: 0.27)
+                        : .green
+                )
+            }
+        }
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .shadow(color: .black.opacity(0.05), radius: 8, y: 3)
+    }
+
+    private func formatDebt(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(Int(value))
+            : String(format: "%.1f", value)
+    }
+}
+
+struct StatusPill: View {
+    let isOverCapacity: Bool
+
+    var body: some View {
+        Text(isOverCapacity ? "OVER CAPACITY" : "ON PLAN")
+            .font(.caption2.weight(.bold))
+            .kerning(0.8)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(
+                Capsule().fill(
+                    (isOverCapacity ? Color(red: 0.86, green: 0.33, blue: 0.27) : Color.green).opacity(0.14)
+                )
+            )
+            .foregroundStyle(isOverCapacity ? Color.overload : .green)
+    }
+}
+
+struct CapacityBar: View {
+    let label: String
+    let hours: Double
+    let maxScale: Double
+    let color: Color
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(label)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Text("\(format(hours))h")
+                    .font(.caption.weight(.semibold).monospacedDigit())
+            }
+            GeometryReader { proxy in
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(color.opacity(0.12))
+                    Capsule()
+                        .fill(color)
+                        .frame(width: max(6, proxy.size.width * (hours / maxScale)))
+                }
+            }
+            .frame(height: 10)
+        }
+    }
+
+    private func format(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(Int(value))
+            : String(format: "%.1f", value)
+    }
+}
+
+// MARK: - Commitment rows
+
+struct CommitmentRow: View {
+    @ObservedObject var store: CapacityStore
+    let commitment: Commitment
+
+    private var daysLeft: Int {
+        WeekClock.daysUntil(commitment.dueDate)
+    }
+
+    private var dueLabel: String {
+        if daysLeft < 0 { return "Overdue" }
+        if daysLeft == 0 { return "Due today" }
+        if daysLeft == 1 { return "Due tomorrow" }
+        return "Due \(commitment.dueDate.formatted(.dateTime.month().day()))"
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(store.member(for: commitment.ownerID)?.initials ?? "—")
+                .font(.caption.weight(.bold))
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Color.indigo.opacity(0.12)))
+                .foregroundStyle(.indigo)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(commitment.title)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+                HStack(spacing: 6) {
+                    Text("\(formatHours(commitment.estimatedHours))h")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .foregroundStyle(.indigo)
+                    Text(dueLabel)
+                        .font(.caption)
+                        .foregroundStyle(daysLeft < 3 ? Color.overload : .secondary)
+                    if let res = commitment.resolution, res.type == .reduced,
+                       let previous = res.previousHours {
+                        Text("Reduced from \(formatHours(previous))h")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+
+            Spacer()
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(Color(.secondarySystemGroupedBackground))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func formatHours(_ value: Double) -> String {
+        value.truncatingRemainder(dividingBy: 1) == 0
+            ? String(Int(value))
+            : String(format: "%.1f", value)
+    }
+}
+
+struct EmptyBoardCard: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: "tray")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+            Text("No commitments yet")
+                .font(.subheadline.weight(.medium))
+            Text("Add the work the team has agreed to take on, with a rough effort estimate.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 32)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+}

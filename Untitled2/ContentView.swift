@@ -2,24 +2,36 @@
 //  ContentView.swift
 //  Untitled2
 //
-//  Created by Neel Makhecha on 9/5/25.
-//
 
 import SwiftUI
 
 struct ContentView: View {
+    @StateObject private var store = CapacityStore()
+
     var body: some View {
-        VStack {
-            Image(systemName: "checkmark.seal.fill")
-                .imageScale(.large)
-                .foregroundStyle(.tint)
-                .font(.title)
-                .padding()
-            Text("Untitled2 running.")
-                .font(.title)
-                .padding()
+        if store.isSetUp {
+            MainTabView(store: store)
+        } else {
+            TeamSetupView(store: store)
         }
-        .padding()
+    }
+}
+
+struct MainTabView: View {
+    @ObservedObject var store: CapacityStore
+
+    var body: some View {
+        TabView {
+            BoardView(store: store)
+                .tabItem {
+                    Label("Board", systemImage: "square.grid.2x2")
+                }
+            TeamView(store: store)
+                .tabItem {
+                    Label("Team", systemImage: "person.2")
+                }
+        }
+        .tint(.indigo)
     }
 }
 

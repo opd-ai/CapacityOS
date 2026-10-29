@@ -1,0 +1,140 @@
+//
+//  Models.swift
+//  Untitled2
+//
+
+import Foundation
+import SwiftUI
+
+struct TeamMember: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var name: String
+    var weeklyHours: Double
+
+    var initials: String {
+        let parts = name.trimmingCharacters(in: .whitespaces).split(separator: " ")
+        let letters = parts.compactMap { $0.first }
+        if letters.isEmpty { return "?" }
+        if letters.count == 1 { return String(letters[0]).uppercased() }
+        return String(letters[0]).uppercased() + String(letters[1]).uppercased()
+    }
+}
+
+enum ResolutionType: String, Codable, Hashable {
+    case dropped
+    case deferred
+    case reduced
+}
+
+struct Resolution: Codable, Hashable {
+    var type: ResolutionType
+    var decidedAt: Date = Date()
+    var previousHours: Double?
+    var targetWeekStart: Date?
+    var newHours: Double?
+}
+
+struct Commitment: Identifiable, Codable, Hashable {
+    var id = UUID()
+    var title: String
+    var project: String
+    var ownerID: UUID?
+    var estimatedHours: Double
+    var dueDate: Date
+    var outcome: String
+    var createdAt: Date = Date()
+    var estimateFlags: Int = 0
+    var deadlineFlags: Int = 0
+    var resolution: Resolution?
+
+    private enum CodingKeys: String, CodingKey {
+        case id, title, project, ownerID, estimatedHours, dueDate, outcome
+        case createdAt, estimateFlags, deadlineFlags, resolution
+    }
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        project: String,
+        ownerID: UUID?,
+        estimatedHours: Double,
+        dueDate: Date,
+        outcome: String,
+        createdAt: Date = Date(),
+        estimateFlags: Int = 0,
+        deadlineFlags: Int = 0,
+        resolution: Resolution? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.project = project
+        self.ownerID = ownerID
+        self.estimatedHours = estimatedHours
+        self.dueDate = dueDate
+        self.outcome = outcome
+        self.createdAt = createdAt
+        self.estimateFlags = estimateFlags
+        self.deadlineFlags = deadlineFlags
+        self.resolution = resolution
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decode(String.self, forKey: .title)
+        project = try c.decode(String.self, forKey: .project)
+        ownerID = try c.decodeIfPresent(UUID.self, forKey: .ownerID)
+        estimatedHours = try c.decode(Double.self, forKey: .estimatedHours)
+        dueDate = try c.decode(Date.self, forKey: .dueDate)
+        outcome = try c.decode(String.self, forKey: .outcome)
+        createdAt = try c.decodeIfPresent(Date.self, forKey: .createdAt) ?? Date()
+        estimateFlags = try c.decodeIfPresent(Int.self, forKey: .estimateFlags) ?? 0
+        deadlineFlags = try c.decodeIfPresent(Int.self, forKey: .deadlineFlags) ?? 0
+        resolution = try c.decodeIfPresent(Resolution.self, forKey: .resolution)
+    }
+
+    /// Deferred commitments return to the board when their target week arrives.
+    var isActiveThisWeek: Bool {
+        guard let res = resolution else { return true }
+        switch res.type {
+        case .dropped:
+            return false
+        case .deferred:
+            guard let target = res.targetWeekStart else { return false }
+            return WeekClock.weekStart() >= WeekClock.weekStart(from: target)
+        case .reduced:
+            return true
+        }
+    }
+}
+
+extension Color {
+    static let overload = Color(red: 0.86, green: 0.33, blue: 0.27)
+}
+
+enum WeekClock {
+    static func weekStart(from date: Date = Date()) -> Date {
+        var calendar = Calendar.current
+        calendar.firstWeekday = 2 // Monday
+        let components = calendar.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)
+        return calendar.date(from: components) ?? date
+    }
+
+    static func weekEnd(from date: Date = Date()) -> Date {
+        Calendar.current.date(byAdding: .day, value: 6, to: weekStart(from: date)) ?? date
+    }
+
+    static func daysUntil(_ date: Date, from: Date = Date()) -> Int {
+        let calendar = Calendar.current
+        let startOfToday = calendar.startOfDay(for: from)
+        let startOfDue = calendar.startOfDay(for: date)
+        return calendar.dateComponents([.day], from: startOfToday, to: startOfDue).day ?? 0
+    }
+
+    static func daysOnBoard(since date: Date, from: Date = Date()) -> Int {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: date)
+        let now = calendar.startOfDay(for: from)
+        return max(0, calendar.dateComponents([.day], from: start, to: now).day ?? 0)
+    }
+}

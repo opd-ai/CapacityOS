@@ -1,0 +1,94 @@
+{
+  "items" : [
+    {
+      "createdAt" : "2026-10-29T16:00:11Z",
+      "description" : "Build the core of CapacityOS: a polished, enterprise-styled team dashboard showing available hours and committed hours side by side, the team's Commitment Debt (committed − available), and an 'On Plan' \/ 'Over Capacity' status. Members set their own available hours for the week, and add commitments with a task name, project, rough effort estimate in hours, due date, and expected outcome. Commitments are grouped by project and sorted by deadline. Everything is manual entry, persisted locally for the team space, with no tracking, exports, or anything management-facing. Include a small team setup step (team name, member names) so the board reads as a shared space.",
+      "glyph" : "gauge with overloaded needle",
+      "id" : "836c105f",
+      "mockups" : [
+        {
+          "brief" : "The core screen of CapacityOS, styled as polished, restrained enterprise SaaS with a dry sense of humor. Deep navy-slate background or light neutral canvas with one confident indigo accent and a warning coral for overload. Top: large title 'Weekly Capacity' with the week's date range and a subtle team name 'Platform Crew'. Hero card: a tidy horizontal capacity chart comparing 'Available Hours' (e.g. 96h, calm indigo bar) versus 'Committed Hours' (e.g. 118h, coral bar overflowing past the available marker), with a large monospaced figure 'Commitment Debt: +22h' and a status pill reading 'Over Capacity'. Below: a section 'Commitments' grouped by project (Project Apollo, Client Migration, Internal Ops), each row showing task name, owner initials in a small circle, effort hours, and due date with a thin deadline indicator; rows that breach capacity are subtly tinted coral. A small footer line in muted gray reads 'Sorted by due date. Everything is marked urgent.' Floating bottom bar with a prominent 'Add Commitment' button in Liquid Glass style. Typography: SF Pro with monospaced figures for numbers; generous whitespace, tidy grid, no gradients.",
+          "id" : "172d7624",
+          "title" : "Team Dashboard"
+        },
+        {
+          "brief" : "A focused data-entry sheet in the same restrained enterprise style as the team dashboard: light neutral canvas, indigo accent, no gradients, Liquid Glass translucent sheet with a grab handle. Title 'New Commitment'. Fields in a tidy grouped form: 'Task' text field (placeholder 'What needs doing?'), 'Project' selector with existing projects plus 'New Project', 'Estimated Effort' stepper in hours with a wry helper caption 'A rough guess is fine. Precision is a fantasy.', 'Due Date' date picker, and 'Expected Outcome' multiline text field with placeholder 'What does done look like?'. Primary full-width 'Add to Board' button in indigo; a secondary text button 'Cancel'. One line of muted footer copy: 'Visible to your team only. Always.'",
+          "id" : "10ca5c55",
+          "title" : "Add Commitment"
+        }
+      ],
+      "status" : "done",
+      "title" : "Build the weekly capacity board",
+      "updatedAt" : "2026-10-29T16:02:44Z"
+    },
+    {
+      "createdAt" : "2026-10-29T16:00:11Z",
+      "description" : "Add the team review flow: from the dashboard, open any commitment to a review screen showing its details, how long it has been on the board, and who added it. Team members can flag the estimate or the deadline as 'Unrealistic' (with a count of flags). When the plan is over capacity, members can mark a resolution on the commitment: Drop, Defer (with a new target week), or Reduce Scope (with a new lower estimate). The board updates live: dropped items leave the board, deferred ones move out of the current week, reduced ones recalculate Commitment Debt. Decisions are recorded for the team only, with no notifications leaving the app.",
+      "glyph" : "clipboard with checkmark and arrow",
+      "id" : "8b4ccdf8",
+      "mockups" : [
+        {
+          "brief" : "A review screen in CapacityOS's restrained enterprise style: light neutral canvas, indigo accent, coral reserved for overload, monospaced figures, Liquid Glass controls. Navigation bar 'Commitment Review' with the commitment's project as a subtitle. Top card: commitment title 'Migrate reporting queries', owner initials, effort '16h', due date, and expected outcome in a quoted block. A flags row: two inline pill buttons 'Estimate unrealistic (2)' and 'Deadline unrealistic (1)' that toggle, styled as subtle outlined chips that fill coral when active. Middle section 'Team Decision' with three large selectable option cards side by side: 'Drop' (x-mark icon), 'Defer' (calendar-arrow icon, revealing a week picker when selected), 'Reduce Scope' (slider icon, revealing a new-effort stepper when selected); selecting one enables the primary button. Primary button 'Record Decision' in indigo, with muted helper copy beneath: 'Logged for the team. Nobody else.'",
+          "id" : "88ce4328",
+          "title" : "Team Review"
+        }
+      ],
+      "status" : "done",
+      "title" : "Add team commitment review",
+      "updatedAt" : "2026-10-29T16:05:13Z"
+    },
+    {
+      "createdAt" : "2026-10-29T16:00:11Z",
+      "description" : "Add a Resolution Log screen: a chronological, tidy record of every team decision — what was dropped, deferred, or reduced, when, and the hours reclaimed. Above the log, a summary strip shows unresolved commitments still on the board and how many days each has been sitting there. The log is a calm, factual history for the team itself, styled like an audit trail in enterprise software, and it explicitly notes it stays within the team space.",
+      "glyph" : "scroll with checkmarks",
+      "id" : "5245d38d",
+      "mockups" : [
+
+      ],
+      "status" : "pending",
+      "title" : "Add the resolution log",
+      "updatedAt" : "2026-10-29T16:00:11Z"
+    },
+    {
+      "createdAt" : "2026-10-29T16:00:11Z",
+      "description" : "Add a Weekly Recap screen that closes the week: commitments removed or changed, total Commitment Debt reduced this week, and remaining overload carried into next week. Present it as a tidy executive-style report card with charts and reassuring labels, aimed at the plan rather than the people. Include one candid closing line per recap, e.g. 'You planned 118 hours into 96. The plan was the problem.'",
+      "glyph" : "document with bar chart",
+      "id" : "35fd2837",
+      "mockups" : [
+        {
+          "brief" : "A weekly summary screen in CapacityOS's polished enterprise style, reading like an executive dashboard report card: light neutral canvas, indigo accent, coral for remaining overload, tidy charts, monospaced figures, generous whitespace, no gradients. Large title 'Weekly Recap' with the week's date range. A row of three stat cards: 'Debt Reduced' with a downward arrow and '−14h' in green, 'Commitments Removed' with '3', 'Remaining Overload' with '+8h' in coral. A small tidy bar chart comparing last week's versus this week's Commitment Debt. A list section 'What Changed' with rows: 'Deferred: Client migration scripts' with a calendar icon, 'Dropped: Ad-hoc dashboard tweaks' with an x-mark icon, 'Reduced: Q3 planning deck 12h to 6h' with a slider icon. Closing line in larger type at the bottom, slightly dry: 'You planned 118 hours into 96. The plan was the problem.' Liquid Glass bottom button 'Start Next Week'.",
+          "id" : "65b564d4",
+          "title" : "Weekly Recap"
+        }
+      ],
+      "status" : "pending",
+      "title" : "Add the weekly recap",
+      "updatedAt" : "2026-10-29T16:00:11Z"
+    },
+    {
+      "createdAt" : "2026-10-29T16:00:11Z",
+      "description" : "Add the satirical insights engine: rule-based lines that appear on the dashboard and recap, drawn from real data on the board. Include the examples from the brief ('Everything is marked urgent. We sorted by due date.', 'Your team has 12 hours of Commitment Debt. This is not a stretch goal; it is arithmetic.', 'A meeting was added. No work was removed.', 'Your plan assumes nobody gets sick, takes leave, or attends meetings.') plus a few more in the same voice, each triggered by an actual condition (all deadlines within days, debt above a threshold, new commitments without removals, zero buffer hours). The humor targets the plan and hollow metrics, never the team.",
+      "glyph" : "lightbulb with speech bubble",
+      "id" : "52f37899",
+      "mockups" : [
+
+      ],
+      "status" : "pending",
+      "title" : "Add satirical insights",
+      "updatedAt" : "2026-10-29T16:00:11Z"
+    },
+    {
+      "createdAt" : "2026-10-29T16:00:11Z",
+      "description" : "Add team-level gamification that rewards reducing Commitment Debt, not doing more: achievements 'Scope Creep Contained' (reduced a commitment before taking it on), 'Deadline Meets Reality' (deferred work that did not fit), 'One In, One Out' (a new commitment replaced an existing one), and 'Within Paid Hours' (the week's plan fit stated capacity). Show earned achievements on a team page with the date earned. No individual leaderboards, streaks, or badges for skipping assigned work.",
+      "glyph" : "trophy with down arrow",
+      "id" : "d4c615f6",
+      "mockups" : [
+
+      ],
+      "status" : "pending",
+      "title" : "Add team achievements",
+      "updatedAt" : "2026-10-29T16:00:11Z"
+    }
+  ],
+  "version" : 1
+}

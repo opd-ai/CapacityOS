@@ -1,0 +1,147 @@
+//
+//  CapacityStore.swift
+//  Untitled2
+//
+
+import SwiftUI
+
+@MainActor
+final class CapacityStore: ObservableObject {
+    @Published private(set) var teamName: String = ""
+    @Published private(set) var members: [TeamMember] = []
+    @Published private(set) var commitments: [Commitment] = []
+    @Published private(set) var isSetUp: Bool = false
+
+    private struct SavedState: Codable {
+        var teamName: String
+        var members: [TeamMember]
+        var commitments: [Commitment]
+        var isSetUp: Bool
+    }
+
+    private static let storageKey = "capacityos.team.v1"
+
+    init() {
+        if let data = UserDefaults.standard.data(forKey: Self.storageKey),
+           let saved = try? JSONDecoder().decode(SavedState.self, from: data) {
+            teamName = saved.teamName
+            members = saved.members
+            commitments = saved.commitments
+            isSetUp = saved.isSetUp
+        }
+    }
+
+    // MARK: - Derived capacity figures
+
+    /// Commitments still on this week's board: not dropped, and not deferred to a future week.
+    var activeCommitments: [Commitment] { commitments.filter(\.isActiveThisWeek) }
+
+    var availableHours: Double { members.reduce(0) { $0 + $1.weeklyHours } }
+    var committedHours: Double { activeCommitments.reduce(0) { $0 + $1.estimatedHours } }
+    var commitmentDebt: Double { committedHours - availableHours }
+    var isOverCapacity: Bool { commitmentDebt > 0.001 }
+
+    var projectNames: [String] {
+        Array(Set(activeCommitments.map(\.project))).sorted()
+    }
+
+    func member(for id: UUID?) -> TeamMember? {
+        guard let id else { return nil }
+        return members.first { $0.id == id }
+    }
+
+    // MARK: - Mutations
+
+    func createTeam(name: String, initialMembers: [TeamMember]) {
+        teamName = name.trimmingCharacters(in: .whitespaces)
+        members = initialMembers.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
+        isSetUp = true
+        save()
+    }
+
+    func updateTeamName(_ name: String) {
+        teamName = name.trimmingCharacters(in: .whitespaces)
+        save()
+    }
+
+    func addMember(_ member: TeamMember) {
+        var trimmed = member
+        trimmed.name = trimmed.name.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.name.isEmpty else { return }
+        members.append(trimmed)
+        save()
+    }
+
+    func updateMember(_ member: TeamMember) {
+        guard let index = members.firstIndex(where: { $0.id == member.id }) else { return }
+        members[index] = member
+        save()
+    }
+
+    func removeMember(_ member: TeamMember) {
+        members.removeAll { $0.id == member.id }
+        commitments.removeAll { $0.ownerID == member.id }
+        save()
+    }
+
+    func addCommitment(_ commitment: Commitment) {
+        var toAdd = commitment
+        toAdd.title = toAdd.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        toAdd.project = toAdd.project.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !toAdd.title.isEmpty, toAdd.estimatedHours > 0 else { return }
+        if toAdd.project.isEmpty { toAdd.project = "Unassigned" }
+        commitments.append(toAdd)
+        save()
+    }
+
+    func removeCommitment(_ commitment: Commitment) {
+        commitments.removeAll { $0.id == commitment.id }
+        save()
+    }
+
+    // MARK: - Flags & team decisions
+
+    func toggleFlag(commitmentID: UUID, isEstimate: Bool) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
+        if isEstimate {
+            commitments[index].estimateFlags = commitments[index].estimateFlags == 0 ? 1 : 0
+        } else {
+            commitments[index].deadlineFlags = commitments[index].deadlineFlags == 0 ? 1 : 0
+        }
+        save()
+    }
+
+    func resolve(
+        _ commitmentID: UUID,
+        type: ResolutionType,
+        targetWeekStart: Date? = nil,
+        newHours: Double? = nil
+    ) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
+        let previous = commitments[index].estimatedHours
+        if type == .reduced, let hours = newHours, hours > 0 {
+            commitments[index].estimatedHours = hours
+        }
+        commitments[index].resolution = Resolution(
+            type: type,
+            previousHours: type == .reduced ? previous : nil,
+            targetWeekStart: type == .deferred ? targetWeekStart : nil,
+            newHours: type == .reduced ? newHours : nil
+        )
+        save()
+    }
+
+    // MARK: - Persistence (local to this device's team space only)
+
+    private func save() {
+        let state = SavedState(
+            teamName: teamName,
+            members: members,
+            commitments: commitments,
+            isSetUp: isSetUp
+        )
+        if let data = try? JSONEncoder().encode(state) {
+            UserDefaults.standard.set(data, forKey: Self.storageKey)
+        }
+    }
+}
