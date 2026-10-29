@@ -239,6 +239,20 @@ final class CapacityStore: ObservableObject {
         save()
     }
 
+    /// De-scope: adopt a smaller deliverable for a commitment. Records a Reduce decision
+    /// in the same resolution flow, keeps the original scope on record, and the hours
+    /// reclaimed follow the existing Reduce arithmetic.
+    func adoptDeScope(commitmentID: UUID, newHours: Double, newOutcome: String) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }) else { return }
+        let originalOutcome = commitments[index].outcome
+        resolve(commitmentID, type: .reduced, newHours: newHours)
+        guard commitments[index].resolution?.type == .reduced else { return }
+        commitments[index].outcome = newOutcome
+        commitments[index].resolution?.newOutcome = newOutcome
+        commitments[index].resolution?.originalOutcome = originalOutcome
+        save()
+    }
+
     // MARK: - Team achievements (earned by the team, never by individuals)
 
     func earnedAchievement(for type: AchievementType) -> EarnedAchievement? {

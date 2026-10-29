@@ -32,6 +32,9 @@ struct Resolution: Codable, Hashable {
     var previousHours: Double?
     var targetWeekStart: Date?
     var newHours: Double?
+    /// For de-scope cards: the rewritten deliverable line, and the original scope it replaced.
+    var newOutcome: String?
+    var originalOutcome: String?
 }
 
 struct Commitment: Identifiable, Codable, Hashable {

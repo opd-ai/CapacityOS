@@ -13,6 +13,7 @@ struct CommitmentReviewView: View {
     @State private var decision: ResolutionType?
     @State private var deferWeeks = 1
     @State private var newHours = 0.0
+    @State private var showDeScope = false
 
     private var commitment: Commitment? {
         store.commitments.first { $0.id == commitmentID }
@@ -25,6 +26,7 @@ struct CommitmentReviewView: View {
                     VStack(spacing: 20) {
                         detailCard(commitment)
                         flagSection(commitment)
+                        deScopeSection(commitment)
                         decisionSection(commitment)
                     }
                     .padding(.horizontal)
@@ -82,6 +84,9 @@ struct CommitmentReviewView: View {
                     text: dueLabel(commitment),
                     color: WeekClock.daysUntil(commitment.dueDate) < 3 ? .overload : .indigo
                 )
+                if commitment.resolution?.newOutcome != nil {
+                    DetailPill(icon: "scissors", text: "De-scoped", color: .green)
+                }
             }
 
             if !commitment.outcome.isEmpty {
@@ -96,6 +101,24 @@ struct CommitmentReviewView: View {
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.indigo.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+
+            if let resolution = commitment.resolution,
+               resolution.type == .reduced,
+               let original = resolution.originalOutcome, !original.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("ORIGINAL SCOPE — DE-SCOPED \(resolution.decidedAt.formatted(.dateTime.month().day()))")
+                        .font(.caption2.weight(.semibold))
+                        .kerning(0.6)
+                        .foregroundStyle(.secondary)
+                    Text("“\(original)”")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.tertiarySystemFill))
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             }
         }
@@ -144,6 +167,50 @@ struct CommitmentReviewView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 20))
+    }
+
+    // MARK: - De-scope
+
+    private func deScopeSection(_ commitment: Commitment) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("De-scope")
+                .font(.title3.weight(.semibold))
+
+            Text("Draft the smaller deliverable: same project, fewer hours, a rewritten outcome.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+
+            if commitment.estimatedHours <= 0.5 {
+                Text("This is already as small as scope gets.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            } else {
+                Button {
+                    showDeScope = true
+                } label: {
+                    Label("Draft De-scope Card", systemImage: "scissors")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                }
+                .buttonStyle(.bordered)
+                .tint(.indigo)
+                .disabled(!store.isOverCapacity)
+
+                if !store.isOverCapacity {
+                    Text("De-scoping is recorded when the plan is over capacity, like every other decision.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 20))
+        .sheet(isPresented: $showDeScope) {
+            DeScopeCardView(store: store, commitmentID: commitmentID)
+        }
     }
 
     // MARK: - Decision
