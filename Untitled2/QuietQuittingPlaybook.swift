@@ -83,6 +83,22 @@ enum PlaybookContent {
     }
 }
 
+// MARK: - Composer suggestions
+
+extension PlaybookContent {
+    /// Collective-ready refusals — the form the pledge and pact composers take:
+    /// guide lines that read naturally when the whole circle holds them together.
+    static var collectiveRefusals: [PlaybookLine] {
+        lines(in: .meetings) + lines(in: .loggingOff)
+    }
+
+    /// Decision-shaped lines — the form the decision composer takes: scope and
+    /// deadline rules the circle can confirm together.
+    static var decisionShaped: [PlaybookLine] {
+        lines(in: .deadlines)
+    }
+}
+
 /// A suggestion drawn from the live board: the context, then the line to try.
 struct BoardContextSuggestion: Identifiable {
     let id = UUID()

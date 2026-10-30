@@ -652,6 +652,7 @@ private struct DecisionComposer: View {
                         Button(suggestion) { text = suggestion }
                     }
                 }
+                PlaybookSection(lines: PlaybookContent.decisionShaped) { text = $0 }
                 Section {
                     Text("Every member online gets a confirm button. Nothing is recorded outside the circle.")
                         .font(.caption)
@@ -702,6 +703,7 @@ private struct PledgeComposer: View {
                         Button(starter) { text = starter }
                     }
                 }
+                PlaybookSection(lines: PlaybookContent.collectiveRefusals) { text = $0 }
                 Section {
                     Text("Every member online signs with one tap. The pledge lives only while the circle does — nothing is recorded outside it.")
                         .font(.caption)
@@ -1212,6 +1214,7 @@ private struct PactComposer: View {
                         }
                     }
                 }
+                PlaybookSection(lines: PlaybookContent.collectiveRefusals) { text = $0 }
                 Section {
                     Text("Live-only, like the chat: the pact lives while the circle does. The circle counts check-ins, never names. If a pact day passes with nobody holding the line, the circle says so — once, dryly.")
                         .font(.caption)
@@ -1231,6 +1234,30 @@ private struct PactComposer: View {
                     }
                     .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
+            }
+        }
+    }
+}
+
+// MARK: - Playbook suggestions in composers
+
+/// The playbook feeding the room: guide lines that match the composer's form,
+/// one tap to pre-fill. Sits after the composer's own starters and appears
+/// only when the guide has lines to offer. Nothing new is stored.
+private struct PlaybookSection: View {
+    let lines: [PlaybookLine]
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        if !lines.isEmpty {
+            Section {
+                ForEach(lines) { line in
+                    Button(line.text) { onSelect(line.text) }
+                }
+            } header: {
+                Label("From the playbook", systemImage: "book.closed")
+            } footer: {
+                Text("One tap to pre-fill. Support material, not a script — use the lines you already mean.")
             }
         }
     }
