@@ -375,6 +375,21 @@ struct AddAgreementView: View {
                     Text("What the team will actually do to hold the rule. Optional.")
                 }
 
+                // The playbook feeding the agreements table: guide lines that read
+                // as shared rules, one tap to pre-fill. The composer's own fields
+                // and the screen's starter rules stay first.
+                if !PlaybookContent.agreementShaped.isEmpty {
+                    Section {
+                        ForEach(PlaybookContent.agreementShaped) { line in
+                            Button(line.text) { text = line.text }
+                        }
+                    } header: {
+                        Label("From the playbook", systemImage: "book.closed")
+                    } footer: {
+                        Text("One tap to pre-fill. Support material, not a script — adopt the rules you already mean.")
+                    }
+                }
+
                 Section {
                     Text("Agreements belong to the team. Nothing here is sent to management — not now, not ever.")
                         .font(.caption)

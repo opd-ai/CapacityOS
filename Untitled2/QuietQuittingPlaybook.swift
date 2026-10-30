@@ -97,6 +97,12 @@ extension PlaybookContent {
     static var decisionShaped: [PlaybookLine] {
         lines(in: .deadlines)
     }
+
+    /// Lines that read as shared rules the team can adopt — the form the
+    /// agreements composer takes.
+    static var agreementShaped: [PlaybookLine] {
+        lines(in: .meetings) + lines(in: .loggingOff)
+    }
 }
 
 /// A suggestion drawn from the live board: the context, then the line to try.
