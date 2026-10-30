@@ -20,6 +20,8 @@ struct NoLedgerEntry: Identifiable, Codable, Hashable {
         case playbookCopy
         /// A pact's 'I'm holding it today' check-in you marked.
         case loggingOffCheckin
+        /// A refusal written in yourself — it never touched the board.
+        case manualNo
     }
 
     var id = UUID()
@@ -34,6 +36,7 @@ struct NoLedgerEntry: Identifiable, Codable, Hashable {
         case .badgeStiffenedDrop: return "hand.raised"
         case .playbookCopy: return "doc.on.doc"
         case .loggingOffCheckin: return "moon.stars"
+        case .manualNo: return "pencil"
         }
     }
 }
@@ -102,6 +105,20 @@ final class NoLedgerStore: ObservableObject {
         ))
     }
 
+    /// A no written in yourself — a refusal that never touched a commitment.
+    /// It counts exactly like every other no you held, on this device only.
+    func recordManualNo(_ text: String, hours: Double?) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        append(NoLedgerEntry(
+            kind: .manualNo,
+            title: trimmed,
+            detail: "Logged by you, not the board.",
+            hours: max(0, hours ?? 0),
+            recordedAt: Date()
+        ))
+    }
+
     // MARK: Reading
 
     /// The given week's entries, newest first.
@@ -110,6 +127,14 @@ final class NoLedgerStore: ObservableObject {
         return entries
             .filter { WeekClock.weekStart(from: $0.recordedAt) == current }
             .sorted { $0.recordedAt > $1.recordedAt }
+    }
+
+    // MARK: Corrections
+
+    /// A mistake leaves the notebook the same way it came in.
+    func remove(_ entry: NoLedgerEntry) {
+        entries.removeAll { $0.id == entry.id }
+        persist()
     }
 
     // MARK: Persistence
@@ -121,6 +146,10 @@ final class NoLedgerStore: ObservableObject {
         if entries.count > 400 {
             entries.removeFirst(entries.count - 300)
         }
+        persist()
+    }
+
+    private func persist() {
         if let data = try? JSONEncoder().encode(entries) {
             UserDefaults.standard.set(data, forKey: Self.storageKey)
         }
@@ -142,35 +171,43 @@ struct NoLedgerView: View {
     @State private var isUnlocked = false
     @State private var authFailed = false
 
+    @State private var draftText = ""
+    @State private var draftHours = ""
+
     private var isLocked: Bool { lockEnabled && !isUnlocked }
     private var weekEntries: [NoLedgerEntry] { ledger.entries(forWeekStart: Date()) }
     private var hoursReclaimed: Double { weekEntries.reduce(0) { $0 + $1.hours } }
+    private var draftTextIsValid: Bool {
+        !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+    private var draftHoursValue: Double? {
+        let trimmed = draftHours.trimmingCharacters(in: .whitespaces)
+        guard !trimmed.isEmpty,
+              let value = Double(trimmed.replacingOccurrences(of: ",", with: ".")),
+              value > 0 else { return nil }
+        return value
+    }
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    if isLocked {
-                        lockCard
-                        privacyNote
-                    } else {
-                        if weekEntries.isEmpty {
-                            emptyState
-                        } else {
-                            headerCard
-                            entriesCard
-                        }
-                        if !ledger.entries.isEmpty {
-                            historyLink
-                        }
-                        lockToggle
-                        privacyNote
+            List {
+                if isLocked {
+                    Section {
+                        lockCardContent
                     }
+                } else {
+                    weekSection
+                    if !weekEntries.isEmpty {
+                        entriesSection
+                    }
+                    composerSection
+                    if !ledger.entries.isEmpty {
+                        historySection
+                    }
+                    lockSection
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
             }
-            .background(Color(.systemGroupedBackground))
+            .tint(.indigo)
             .navigationTitle("No Ledger")
             .navigationBarTitleDisplayMode(.inline)
             // Turning the lock on shuts the door immediately — the notebook
@@ -183,9 +220,150 @@ struct NoLedgerView: View {
 
     // MARK: Sections
 
+    private var weekSection: some View {
+        Section {
+            if weekEntries.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "notebook")
+                        .font(.system(size: 30))
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text("A clean week. Or a quiet one. Both count.")
+                        .font(.subheadline.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                    Text("The ledger only notes noes you actually held. There is nothing to score and nothing to catch up on.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 24)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Nos held: \(weekEntries.count). Energy reclaimed: \(store.formatHours(hoursReclaimed))h.")
+                        .font(.title3.weight(.semibold))
+                    if weekEntries.count >= 5 {
+                        Text("A fortysomething of refusals. Management has no form for this.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 4)
+            }
+        } header: {
+            Text("This week")
+        }
+    }
+
+    /// Swipe left on a row to take it back out — for noes added by mistake.
+    private var entriesSection: some View {
+        Section("This week's entries") {
+            ForEach(weekEntries) { entry in
+                entryRow(entry)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            ledger.remove(entry)
+                        } label: {
+                            Label("Remove", systemImage: "trash")
+                        }
+                    }
+            }
+        }
+    }
+
+    private func entryRow(_ entry: NoLedgerEntry) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: entry.icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.indigo)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.indigo.opacity(0.12)))
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(entry.title)
+                    .font(.subheadline.weight(.medium))
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(entry.detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    if entry.hours > 0 {
+                        Text("\(store.formatHours(entry.hours))h reclaimed")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.indigo)
+                    }
+                    Text(entry.recordedAt.formatted(.dateTime.month().day()))
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    /// Not every no happens on the board — this one is written in yourself.
+    private var composerSection: some View {
+        Section {
+            TextField("What did you decline?", text: $draftText, axis: .vertical)
+            HStack {
+                TextField("0", text: $draftHours)
+                    .keyboardType(.decimalPad)
+                    .frame(width: 60)
+                Text("hours it would have taken (optional)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                addManualNo()
+            } label: {
+                Label("Add it to the notebook", systemImage: "pencil")
+                    .font(.subheadline.weight(.semibold))
+            }
+            .disabled(!draftTextIsValid)
+        } header: {
+            Text("Add a no")
+        } footer: {
+            Text("In your own words, with the hours if you know them. It lands here alongside the automatic ones, and here only.")
+        }
+    }
+
+    private func addManualNo() {
+        ledger.recordManualNo(draftText, hours: draftHoursValue)
+        draftText = ""
+        draftHours = ""
+    }
+
+    /// The long view: every week the notebook remembers.
+    private var historySection: some View {
+        Section {
+            NavigationLink {
+                LedgerHistoryView(store: store)
+            } label: {
+                Label("Ledger History", systemImage: "chart.xyaxis.line")
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+    }
+
+    /// Off by default, one toggle. Visible only from inside the notebook —
+    /// a stranger at the lock screen gets no such handle.
+    private var lockSection: some View {
+        Section {
+            Toggle(isOn: $lockEnabled) {
+                Label("Lock this notebook", systemImage: "lock")
+                    .font(.subheadline.weight(.semibold))
+            }
+        } header: {
+            Text("Privacy")
+        } footer: {
+            Text("Guarded by Face ID, with the device passcode as backup. Off by default. Everything here lives on this phone only — never shared, never synced, never seen by anyone else. Not even the team.")
+        }
+    }
+
     /// The door itself: a lock card with a one-tap unlock. Nothing from the
     /// ledger is visible behind it.
-    private var lockCard: some View {
+    private var lockCardContent: some View {
         VStack(spacing: 12) {
             Image(systemName: "lock.notebook")
                 .font(.system(size: 30))
@@ -215,35 +393,7 @@ struct NoLedgerView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
-    }
-
-    /// Off by default, one toggle. Visible only from inside the notebook —
-    /// a stranger at the lock screen gets no such handle.
-    private var lockToggle: some View {
-        VStack(spacing: 6) {
-            HStack {
-                Label("Lock this notebook", systemImage: "lock")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Spacer()
-                Toggle("", isOn: $lockEnabled)
-                    .labelsHidden()
-                    .tint(.indigo)
-                    .accessibilityLabel("Lock this notebook")
-            }
-            Text("Guarded by Face ID, with the device passcode as backup. The choice lives on this phone only.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+        .padding(.vertical, 16)
     }
 
     /// Face ID, falling back to the device passcode — Apple's own flow,
@@ -261,122 +411,6 @@ struct NoLedgerView: View {
                 if success { isUnlocked = true }
             }
         }
-    }
-
-    private var headerCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("This week", systemImage: "notebook")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.indigo)
-            Text("Nos held: \(weekEntries.count). Energy reclaimed: \(store.formatHours(hoursReclaimed))h.")
-                .font(.title3.weight(.semibold))
-            if weekEntries.count >= 5 {
-                Text("A fortysomething of refusals. Management has no form for this.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
-    }
-
-    private var entriesCard: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            ForEach(Array(weekEntries.enumerated()), id: \.element.id) { index, entry in
-                HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: entry.icon)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.indigo)
-                        .frame(width: 30, height: 30)
-                        .background(Circle().fill(Color.indigo.opacity(0.12)))
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(entry.title)
-                            .font(.subheadline.weight(.medium))
-                            .fixedSize(horizontal: false, vertical: true)
-                        Text(entry.detail)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        HStack(spacing: 6) {
-                            if entry.hours > 0 {
-                                Text("\(store.formatHours(entry.hours))h reclaimed")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.indigo)
-                            }
-                            Text(entry.recordedAt.formatted(.dateTime.month().day()))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundStyle(.tertiary)
-                        }
-                    }
-                }
-                if index != weekEntries.count - 1 {
-                    Divider()
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
-    }
-
-    /// The long view: every week the notebook remembers.
-    private var historyLink: some View {
-        NavigationLink {
-            LedgerHistoryView(store: store)
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "chart.xyaxis.line")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.indigo)
-                Text("Ledger History")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.primary)
-                Spacer()
-                Image(systemName: "chevron.right")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
-            .padding(14)
-            .background(Color(.secondarySystemGroupedBackground))
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "notebook")
-                .font(.system(size: 30))
-                .foregroundStyle(.secondary)
-            Text("A clean week. Or a quiet one. Both count.")
-                .font(.subheadline.weight(.semibold))
-                .multilineTextAlignment(.center)
-            Text("The ledger only notes noes you actually held. There is nothing to score and nothing to catch up on.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 36)
-        .padding(.horizontal, 16)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
-    }
-
-    private var privacyNote: some View {
-        Text("Everything here lives on this phone only — never shared, never synced, never seen by anyone else. Not even the team.")
-            .font(.caption2)
-            .foregroundStyle(.tertiary)
-            .multilineTextAlignment(.center)
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, 8)
     }
 }
 
