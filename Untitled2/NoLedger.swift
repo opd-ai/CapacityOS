@@ -4,6 +4,7 @@
 //
 
 import SwiftUI
+import LocalAuthentication
 
 // MARK: - Model
 
@@ -129,10 +130,19 @@ final class NoLedgerStore: ObservableObject {
 // MARK: - View
 
 /// A private record of the noes you held this week — warm, never scoring.
+/// Its own door: with 'Lock this notebook' on, the contents sit behind
+/// Face ID (with the device passcode as backup) until you tap to open it.
 struct NoLedgerView: View {
     @ObservedObject var store: CapacityStore
     @ObservedObject private var ledger = NoLedgerStore.shared
 
+    /// The lock choice lives on this device only, like everything else here.
+    @AppStorage("capacityos.noledger.lockEnabled") private var lockEnabled = false
+    /// Session-only: the notebook locks again on the next visit.
+    @State private var isUnlocked = false
+    @State private var authFailed = false
+
+    private var isLocked: Bool { lockEnabled && !isUnlocked }
     private var weekEntries: [NoLedgerEntry] { ledger.entries(forWeekStart: Date()) }
     private var hoursReclaimed: Double { weekEntries.reduce(0) { $0 + $1.hours } }
 
@@ -140,16 +150,22 @@ struct NoLedgerView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    if weekEntries.isEmpty {
-                        emptyState
+                    if isLocked {
+                        lockCard
+                        privacyNote
                     } else {
-                        headerCard
-                        entriesCard
+                        if weekEntries.isEmpty {
+                            emptyState
+                        } else {
+                            headerCard
+                            entriesCard
+                        }
+                        if !ledger.entries.isEmpty {
+                            historyLink
+                        }
+                        lockToggle
+                        privacyNote
                     }
-                    if !ledger.entries.isEmpty {
-                        historyLink
-                    }
-                    privacyNote
                 }
                 .padding(.horizontal)
                 .padding(.bottom, 24)
@@ -157,10 +173,95 @@ struct NoLedgerView: View {
             .background(Color(.systemGroupedBackground))
             .navigationTitle("No Ledger")
             .navigationBarTitleDisplayMode(.inline)
+            // Turning the lock on shuts the door immediately — the notebook
+            // only opens on a face (or a passcode), never on a toggle.
+            .onChange(of: lockEnabled) { _, enabled in
+                if enabled { isUnlocked = false }
+            }
         }
     }
 
     // MARK: Sections
+
+    /// The door itself: a lock card with a one-tap unlock. Nothing from the
+    /// ledger is visible behind it.
+    private var lockCard: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "lock.notebook")
+                .font(.system(size: 30))
+                .foregroundStyle(.indigo)
+                .accessibilityHidden(true)
+            Text("Locked.")
+                .font(.subheadline.weight(.semibold))
+            Text("The notebook is behind Face ID. It is in no hurry, and neither is the phone.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button {
+                unlock()
+            } label: {
+                Label("Unlock", systemImage: "faceid")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            }
+            .buttonStyle(.plain)
+            .tint(.indigo)
+            if authFailed {
+                Text("The phone didn't recognize you. It will. Tap again.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    /// Off by default, one toggle. Visible only from inside the notebook —
+    /// a stranger at the lock screen gets no such handle.
+    private var lockToggle: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Label("Lock this notebook", systemImage: "lock")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Spacer()
+                Toggle("", isOn: $lockEnabled)
+                    .labelsHidden()
+                    .tint(.indigo)
+                    .accessibilityLabel("Lock this notebook")
+            }
+            Text("Guarded by Face ID, with the device passcode as backup. The choice lives on this phone only.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    /// Face ID, falling back to the device passcode — Apple's own flow,
+    /// never an app-built gate. No usable biometry or passcode on this
+    /// device means the notebook simply stays open.
+    private func unlock() {
+        let context = LAContext()
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) else {
+            isUnlocked = true
+            return
+        }
+        context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Open your private no ledger.") { success, _ in
+            DispatchQueue.main.async {
+                authFailed = !success
+                if success { isUnlocked = true }
+            }
+        }
+    }
 
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 8) {

@@ -27,6 +27,8 @@
 	<string>1</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Scan a circle invitation in person. The camera is used only for scanning invite codes.</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>Unlock your private no ledger. The key stays on this phone only.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Connect directly with circle members' phones. Nothing leaves the circle.</string>
 	<key>UIDeviceFamily</key>
