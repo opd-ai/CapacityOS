@@ -13,6 +13,8 @@ import SwiftUI
 struct SessionMinutesSnapshot: Identifiable {
     let id = UUID()
     let circleName: String
+    /// The display name of the member leaving — the closing census is posed in their voice.
+    let senderName: String
     let durationText: String
     let totalActions: Int
     let items: [Item]
@@ -66,6 +68,7 @@ struct SessionMinutesSnapshot: Identifiable {
 
         return SessionMinutesSnapshot(
             circleName: circle.name,
+            senderName: circle.displayName,
             durationText: durationText,
             totalActions: links.solidarityActions(circleID: circleID),
             items: items
@@ -86,15 +89,19 @@ struct SessionMinutesSnapshot: Identifiable {
         return lines[totalActions % lines.count]
     }
 
-    /// The whole summary as clean text for the team's own notes.
-    var plainText: String {
+    /// The whole summary as clean text for the team's own notes. `closingCensusLine`
+    /// folds the live closing-census tally into the headline before copying.
+    func plainText(closingCensusLine: String? = nil) -> String {
         var lines = [
             "Session Minutes — \(circleName)",
             durationText,
-            "",
-            "Collective actions: \(totalActions). Management has no metric for this.",
             ""
         ]
+        if let closingCensusLine {
+            lines.append("Closing census: \(closingCensusLine)")
+        }
+        lines.append("Collective actions: \(totalActions). Management has no metric for this.")
+        lines.append("")
         if items.isEmpty {
             lines.append("Nothing collective happened. The circle mostly agreed to agree.")
         } else {
@@ -116,23 +123,52 @@ struct SessionMinutesSnapshot: Identifiable {
 /// Read-only, in-memory only — one tap copies the whole summary as clean text.
 struct SessionMinutesSheet: View {
     let snapshot: SessionMinutesSnapshot
+    @ObservedObject var links: CircleConnectionEngine
+    let circleID: UUID
     var onDone: () -> Void
 
     @State private var copied = false
     @Environment(\.dismiss) private var dismiss
+
+    private var isSessionLive: Bool {
+        let state = links.state(for: circleID)
+        return state == .direct || state == .relayed
+    }
+
+    private var hasSentClosingCensus: Bool {
+        links.closingCensus(circleID: circleID) != nil
+    }
+
+    /// The live tally of the session's closing census, if one was posed.
+    /// Aggregates only — never who answered what.
+    private var closingCensusLine: String? {
+        guard let census = links.closingCensus(circleID: circleID) else { return nil }
+        if census.votes.isEmpty {
+            return "The vote is open. Adjournment is also an answer."
+        }
+        let returning = census.votes.values.filter { $0 == "Yes" }.count
+        let online = links.onlineCount(circleID: circleID)
+        if online > 0 {
+            return "\(returning) of \(online) plan to return. The circle, adjourned."
+        }
+        return returning == 1
+            ? "1 person plans to return. The circle, adjourned."
+            : "\(returning) people plan to return. The circle, adjourned."
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     headerCard
+                    closingCensusCard
                     itemsCard
                     Text("The minutes stay on this phone. Copy them if the team wants them. Nobody else ever gets them.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
 
                     Button {
-                        UIPasteboard.general.string = snapshot.plainText
+                        UIPasteboard.general.string = snapshot.plainText(closingCensusLine: closingCensusLine)
                         copied = true
                     } label: {
                         Label(copied ? "Copied." : "Copy minutes", systemImage: copied ? "checkmark" : "doc.on.doc")
@@ -167,6 +203,45 @@ struct SessionMinutesSheet: View {
         }
     }
 
+    /// The closing census: one tap poses the week's last question to everyone
+    /// still connected, and the tally answers live — aggregates only, nothing
+    /// persisted. It vanishes with the session like everything else here.
+    @ViewBuilder
+    private var closingCensusCard: some View {
+        if hasSentClosingCensus || isSessionLive {
+            VStack(alignment: .leading, spacing: 10) {
+                if let line = closingCensusLine {
+                    Label(line, systemImage: "checkmark.square")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.indigo)
+                } else {
+                    Button {
+                        links.sendClosingCensus(circleID: circleID, senderName: snapshot.senderName)
+                    } label: {
+                        Label("Same time next week? Ask the circle.", systemImage: "checkmark.square")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.indigo.opacity(0.12))
+                            .foregroundStyle(Color.indigo)
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Ask the circle: Same time next week?")
+                    .accessibilityHint("Poses a one-tap census to every connected member.")
+
+                    Text("One tap poses it to everyone still connected. Answers are counts only — nobody sees who answered what. Nothing is kept after tonight.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
     private var headerCard: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(snapshot.circleName)
@@ -180,6 +255,11 @@ struct SessionMinutesSheet: View {
             )
             .font(.subheadline.weight(.semibold))
             .foregroundStyle(.indigo)
+            if let line = closingCensusLine {
+                Label(line, systemImage: "checkmark.square")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.indigo)
+            }
             Text(snapshot.closingLine)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)

@@ -775,6 +775,8 @@ final class CircleConnectionEngine: ObservableObject {
         var confirms: Set<String> = []
         var pactCheckins: [String: Date] = [:]
         var weekday: Int? = nil
+        /// Marks the session's closing census, posed from the minutes sheet.
+        var isClosingCensus: Bool = false
         let sentAt: Date
         var delivery: Delivery = .undelivered
     }
@@ -984,6 +986,13 @@ final class CircleConnectionEngine: ObservableObject {
         static let all = ["Yes", "No"]
     }
 
+    /// The closing census: the one question a leaving circle asks its room,
+    /// with three one-tap answers.
+    enum ClosingCensus {
+        static let question = "Same time next week?"
+        static let options = ["Yes", "Later", "Never"]
+    }
+
     /// Starts a one-question census. Answers travel the same live connection
     /// as votes; the card shows aggregate counts only — no individual
     /// attribution of any kind, nothing persisted beyond the session.
@@ -1004,6 +1013,33 @@ final class CircleConnectionEngine: ObservableObject {
             mine: mine,
             circleID: circleID
         )
+    }
+
+    /// Poses the closing census from the Session Minutes sheet as a member
+    /// leaves a live circle. Rides the same live connection as everything
+    /// else in the room; only aggregate counts are ever shown.
+    func sendClosingCensus(circleID: UUID, senderName: String) {
+        let mine = CircleLiveMessage(
+            id: UUID(),
+            senderPeerID: selfPeerID(for: circleID) ?? "self",
+            senderName: senderName,
+            kind: .census,
+            text: ClosingCensus.question,
+            options: ClosingCensus.options,
+            isClosingCensus: true,
+            sentAt: Date()
+        )
+        deliver(
+            LivePayload(id: mine.id, type: "closingCensus", text: ClosingCensus.question, options: ClosingCensus.options, senderName: senderName),
+            mine: mine,
+            circleID: circleID
+        )
+    }
+
+    /// The session's closing census, if one was posed — the minutes sheet
+    /// reads this live while it is open.
+    func closingCensus(circleID: UUID) -> CircleLiveMessage? {
+        (feeds[circleID] ?? []).last(where: { $0.isClosingCensus })
     }
 
     // MARK: - Shared refusals with a clock (live-only, aggregate only)
@@ -1194,6 +1230,20 @@ final class CircleConnectionEngine: ObservableObject {
                     text: payload.text ?? "",
                     options: [],
                     weekday: payload.weekday,
+                    sentAt: Date()
+                ),
+                to: circleID
+            )
+        case "closingCensus":
+            append(
+                CircleLiveMessage(
+                    id: payload.id,
+                    senderPeerID: peerID,
+                    senderName: payload.senderName ?? "Someone",
+                    kind: .census,
+                    text: payload.text ?? ClosingCensus.question,
+                    options: payload.options ?? ClosingCensus.options,
+                    isClosingCensus: true,
                     sentAt: Date()
                 ),
                 to: circleID

@@ -109,7 +109,7 @@ struct CircleChatView: View {
                 .presentationDetents([.medium])
         }
         .sheet(item: $minutes) { snapshot in
-            SessionMinutesSheet(snapshot: snapshot) {
+            SessionMinutesSheet(snapshot: snapshot, links: links, circleID: circleID) {
                 // The minutes were read; now the circle is left for good.
                 dismiss()
             }
