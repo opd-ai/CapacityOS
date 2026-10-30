@@ -12,6 +12,11 @@ struct TeamView: View {
     @State private var newMemberHours = 40.0
     @State private var showAddMember = false
 
+    // Personal quiet hours — on-device only, never synced, never shared.
+    @AppStorage("quietHoursEnabled") private var quietHoursEnabled = false
+    @AppStorage("quietHoursStartSeconds") private var quietHoursStart = 64800.0
+    @AppStorage("quietHoursEndSeconds") private var quietHoursEnd = 28800.0
+
     var body: some View {
         NavigationStack {
             Form {
@@ -187,6 +192,33 @@ struct TeamView: View {
                 }
 
                 Section {
+                    Toggle(isOn: $quietHoursEnabled) {
+                        Label("Quiet hours", systemImage: "moon.stars")
+                    }
+
+                    if quietHoursEnabled {
+                        HStack {
+                            Text("Starts")
+                            Spacer()
+                            DatePicker("Quiet hours start", selection: quietStartBinding,
+                                       displayedComponents: .hourAndMinute)
+                                .labelsHidden()
+                        }
+                        HStack {
+                            Text("Ends")
+                            Spacer()
+                            DatePicker("Quiet hours end", selection: quietEndBinding,
+                                       displayedComponents: .hourAndMinute)
+                                .labelsHidden()
+                        }
+                    }
+                } header: {
+                    Text("Quiet Hours")
+                } footer: {
+                    Text("Your own guardrail, stored on this device only: during quiet hours the board dims its add action, with a one-tap ten-minute lift that logs nothing. Nobody else ever sees this.")
+                }
+
+                Section {
                     HStack {
                         Text("Team Name")
                         Spacer()
@@ -217,6 +249,20 @@ struct TeamView: View {
                 Text("New members add their own weekly hours. Fewer is fine.")
             }
         }
+    }
+
+    private var quietStartBinding: Binding<Date> {
+        Binding(
+            get: { QuietHours.date(fromSeconds: quietHoursStart) },
+            set: { quietHoursStart = QuietHours.seconds(from: $0) }
+        )
+    }
+
+    private var quietEndBinding: Binding<Date> {
+        Binding(
+            get: { QuietHours.date(fromSeconds: quietHoursEnd) },
+            set: { quietHoursEnd = QuietHours.seconds(from: $0) }
+        )
     }
 
     private var syncIconColor: Color {

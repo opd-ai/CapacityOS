@@ -10,6 +10,24 @@ struct BoardView: View {
     @State private var showAddCommitment = false
     @State private var searchText = ""
     @State private var selectedProject: String?
+    @State private var now = Date()
+
+    private let quietHoursClock = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+
+    // Personal quiet hours — the board's own guardrail, stored on this
+    // device only. Never enforced on anyone else.
+    @AppStorage("quietHoursEnabled") private var quietHoursEnabled = false
+    @AppStorage("quietHoursStartSeconds") private var quietHoursStart = 64800.0
+    @AppStorage("quietHoursEndSeconds") private var quietHoursEnd = 28800.0
+    @AppStorage("quietHoursLiftedUntil") private var quietHoursLiftedUntil = 0.0
+
+    private var isInQuietWindow: Bool {
+        QuietHours.isInWindow(startSeconds: quietHoursStart, endSeconds: quietHoursEnd, now: now)
+    }
+
+    private var isQuietGuarded: Bool {
+        quietHoursEnabled && isInQuietWindow && now.timeIntervalSince1970 < quietHoursLiftedUntil
+    }
 
     private var isFilterActive: Bool {
         !searchText.trimmingCharacters(in: .whitespaces).isEmpty || selectedProject != nil
@@ -55,6 +73,7 @@ struct BoardView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     CapacityCard(store: store, maxScale: maxScale)
+                    quietHoursBanner
                     DeferralPileCard(store: store)
                     HeroicsAlertCard(store: store)
                     MeetingTaxCard(store: store)
@@ -81,15 +100,49 @@ struct BoardView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        showAddCommitment = true
+                        // During quiet hours the first tap is the ten-minute
+                        // lift ('Just flagging it') — nothing is logged; the
+                        // second tap actually adds.
+                        if isQuietGuarded {
+                            liftQuietHours()
+                        } else {
+                            showAddCommitment = true
+                        }
                     } label: {
                         Image(systemName: "plus")
+                            .opacity(isQuietGuarded ? 0.35 : 1)
                     }
+                    .accessibilityLabel(isQuietGuarded
+                        ? "Quiet hours. Tap to lift the add action for ten minutes."
+                        : "Add commitment")
                 }
             }
             .sheet(isPresented: $showAddCommitment) {
                 AddCommitmentView(store: store)
             }
+            .onReceive(quietHoursClock) { now = $0 }
+        }
+    }
+
+    // The soft indigo banner: shown through the quiet-hours window, dry by
+    // default, and switched to the ten-minute lift state once flagged.
+    @ViewBuilder
+    private var quietHoursBanner: some View {
+        if quietHoursEnabled && isInQuietWindow {
+            QuietHoursBanner(
+                windowLabel: QuietHours.timeLabel(fromSeconds: quietHoursStart)
+                    + "–" + QuietHours.timeLabel(fromSeconds: quietHoursEnd),
+                liftedMinutesLeft: isQuietGuarded
+                    ? max(1, Int(ceil((quietHoursLiftedUntil - now.timeIntervalSince1970) / 60)))
+                    : nil,
+                onLift: liftQuietHours
+            )
+        }
+    }
+
+    private func liftQuietHours() {
+        withAnimation {
+            quietHoursLiftedUntil = now.timeIntervalSince1970 + QuietHours.liftDuration
         }
     }
 
