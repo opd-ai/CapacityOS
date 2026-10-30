@@ -146,6 +146,9 @@ struct NoLedgerView: View {
                         headerCard
                         entriesCard
                     }
+                    if !ledger.entries.isEmpty {
+                        historyLink
+                    }
                     privacyNote
                 }
                 .padding(.horizontal)
@@ -220,6 +223,31 @@ struct NoLedgerView: View {
         .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
     }
 
+    /// The long view: every week the notebook remembers.
+    private var historyLink: some View {
+        NavigationLink {
+            LedgerHistoryView(store: store)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "chart.xyaxis.line")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.indigo)
+                Text("Ledger History")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.primary)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+        }
+        .buttonStyle(.plain)
+    }
+
     private var emptyState: some View {
         VStack(spacing: 10) {
             Image(systemName: "notebook")
@@ -239,6 +267,200 @@ struct NoLedgerView: View {
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(RoundedRectangle(cornerRadius: 16))
         .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    private var privacyNote: some View {
+        Text("Everything here lives on this phone only — never shared, never synced, never seen by anyone else. Not even the team.")
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 8)
+    }
+}
+
+
+// MARK: - Ledger History
+
+/// The no ledger's long view: every week the notebook remembers, drawn as a
+/// season of noes held. Quiet weeks count; nothing here pressures.
+struct LedgerHistoryView: View {
+    @ObservedObject var store: CapacityStore
+    @ObservedObject private var ledger = NoLedgerStore.shared
+    @Environment(\.dismiss) private var dismiss
+
+    private struct WeekSummary: Identifiable {
+        let weekStart: Date
+        let isCurrent: Bool
+        let count: Int
+        let hours: Double
+
+        var id: Date { weekStart }
+        var isQuiet: Bool { count == 0 }
+    }
+
+    /// Every week from the oldest recorded no through this one — gaps become
+    /// quiet weeks, never zeros.
+    private var allWeeks: [WeekSummary] {
+        let current = WeekClock.weekStart(from: Date())
+        guard let oldest = ledger.entries.map(\.recordedAt).min()
+        else { return [] }
+        let oldestWeek = WeekClock.weekStart(from: oldest)
+
+        var summaries: [WeekSummary] = []
+        var week = oldestWeek
+        while week <= current {
+            let weekEntries = ledger.entries(forWeekStart: week)
+            summaries.append(WeekSummary(
+                weekStart: week,
+                isCurrent: week == current,
+                count: weekEntries.count,
+                hours: weekEntries.reduce(0) { $0 + $1.hours }
+            ))
+            week = Calendar.current.date(byAdding: .weekOfYear, value: 1, to: week) ?? current
+        }
+        return summaries
+    }
+
+    private var shownWeeks: [WeekSummary] {
+        let weeks = allWeeks
+        return weeks.count > 26 ? Array(weeks.suffix(26)) : weeks
+    }
+
+    /// Weeks that fell off the front of the notebook's season.
+    private var hasRetiredWeeks: Bool { allWeeks.count > 26 }
+
+    private var totalNos: Int { ledger.entries.count }
+    private var totalHours: Double { ledger.entries.reduce(0) { $0 + $1.hours } }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    if ledger.entries.isEmpty {
+                        emptyState
+                    } else {
+                        summaryCard
+                        weeksCard
+                    }
+                    thisWeekButton
+                    privacyNote
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 24)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("Ledger History")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    // MARK: Sections
+
+    private var summaryCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("All weeks", systemImage: "chart.xyaxis.line")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.indigo)
+            Text("Nos held: \(totalNos). Energy reclaimed: \(store.formatHours(totalHours))h.")
+                .font(.title3.weight(.semibold))
+            Text("Weeks with nothing recorded count as quiet weeks. A quiet week is not a zero.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    private var weeksCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if hasRetiredWeeks {
+                Text("Older weeks have retired. The notebook keeps a season, not an archive.")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            ForEach(Array(shownWeeks.enumerated()), id: \.element.id) { index, week in
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: week.isQuiet ? "moon.stars" : "hand.raised")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(week.isQuiet ? Color.secondary : Color.indigo)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill((week.isQuiet ? Color.secondary : Color.indigo).opacity(0.12)))
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(week.isCurrent ? "This week" : "Week of \(week.weekStart.formatted(.dateTime.month().day()))")
+                            .font(.subheadline.weight(.medium))
+                        if week.isQuiet {
+                            Text("A quiet week. It counts.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("Nos held: \(week.count) · \(store.formatHours(week.hours))h reclaimed")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            if week.count >= 5 {
+                                Text("A fortysomething of refusals. Management has no form for this.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.indigo)
+                            }
+                        }
+                    }
+                }
+                if index != shownWeeks.count - 1 {
+                    Divider()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "chart.xyaxis.line")
+                .font(.system(size: 30))
+                .foregroundStyle(.secondary)
+            Text("Nothing recorded yet.")
+                .font(.subheadline.weight(.semibold))
+            Text("The history begins with the first no. Until then, the notebook stays open and unhurried.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+        .padding(.horizontal, 16)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    /// A quiet way back to the current week's notebook.
+    private var thisWeekButton: some View {
+        Button {
+            dismiss()
+        } label: {
+            HStack {
+                Label("This week", systemImage: "notebook")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.indigo)
+                Spacer()
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(14)
+            .background(Color(.secondarySystemGroupedBackground))
+            .clipShape(RoundedRectangle(cornerRadius: 16))
+            .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+        }
+        .buttonStyle(.plain)
     }
 
     private var privacyNote: some View {

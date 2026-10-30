@@ -831,9 +831,9 @@
           "title" : "Ledger History"
         }
       ],
-      "status" : "pending",
+      "status" : "done",
       "title" : "Chart the ledger across weeks",
-      "updatedAt" : "2026-10-30T11:45:09Z"
+      "updatedAt" : "2026-10-30T11:50:26Z"
     },
     {
       "createdAt" : "2026-10-30T11:45:49Z",
