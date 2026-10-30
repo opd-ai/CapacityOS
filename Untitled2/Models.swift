@@ -253,6 +253,45 @@ struct PledgeBadge: Codable, Hashable {
     }
 }
 
+/// A circle pact's 'Held the line' note, attached to a commitment after the
+/// pact's day was held by quorum. The pact itself lives only while the circle
+/// session does; the note is the commitment's own record that the circle
+/// held the refusal together.
+struct PactBadge: Codable, Hashable {
+    var text: String
+    var heldCount: Int
+    var weekday: Int
+    var attachedAt: Date = Date()
+
+    private enum CodingKeys: String, CodingKey {
+        case text, heldCount, weekday, attachedAt
+    }
+
+    init(text: String, heldCount: Int, weekday: Int, attachedAt: Date = Date()) {
+        self.text = text
+        self.heldCount = heldCount
+        self.weekday = weekday
+        self.attachedAt = attachedAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        text = try c.decode(String.self, forKey: .text)
+        heldCount = try c.decodeIfPresent(Int.self, forKey: .heldCount) ?? 0
+        weekday = try c.decodeIfPresent(Int.self, forKey: .weekday) ?? 1
+        attachedAt = try c.decodeIfPresent(Date.self, forKey: .attachedAt) ?? Date()
+    }
+
+    private var weekdayName: String {
+        Calendar.current.weekdaySymbols[(weekday - 1) % 7]
+    }
+
+    /// "Declined Wednesday under a pact held by 4 people."
+    var declineLine: String {
+        "Declined \(weekdayName) under a pact held by \(heldCount) \(heldCount == 1 ? "person" : "people")."
+    }
+}
+
 struct Commitment: Identifiable, Codable, Hashable {
     var id = UUID()
     var title: String
@@ -287,6 +326,8 @@ struct Commitment: Identifiable, Codable, Hashable {
     var deferredCount: Int = 0
     /// The badge of a circle solidarity pledge attached to stiffen the no.
     var pledgeBadge: PledgeBadge?
+    /// The 'Held the line' note from a quorum-held circle pact.
+    var pactBadge: PactBadge?
 
     /// Work that was never defined gets 48 hours in which it can be declined
     /// cost-free — it does not count toward the debt until the window lapses.
@@ -296,7 +337,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         case id, title, project, ownerID, estimatedHours, dueDate, outcome
         case createdAt, updatedAt, estimateFlags, deadlineFlags, resolution, deadlineReminder
         case channelOfRecord, clarifications, deliberationEndsAt, soleKnowledgeTag
-        case scopeExtras, deferredCount, pledgeBadge
+        case scopeExtras, deferredCount, pledgeBadge, pactBadge
     }
 
     init(
@@ -319,7 +360,8 @@ struct Commitment: Identifiable, Codable, Hashable {
         soleKnowledgeTag: SoleKnowledgeTag? = nil,
         scopeExtras: [ScopeExtra] = [],
         deferredCount: Int = 0,
-        pledgeBadge: PledgeBadge? = nil
+        pledgeBadge: PledgeBadge? = nil,
+        pactBadge: PactBadge? = nil
     ) {
         self.id = id
         self.title = title
@@ -341,6 +383,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         self.scopeExtras = scopeExtras
         self.deferredCount = deferredCount
         self.pledgeBadge = pledgeBadge
+        self.pactBadge = pactBadge
     }
 
     init(from decoder: Decoder) throws {
@@ -365,6 +408,7 @@ struct Commitment: Identifiable, Codable, Hashable {
         scopeExtras = try c.decodeIfPresent([ScopeExtra].self, forKey: .scopeExtras) ?? []
         deferredCount = try c.decodeIfPresent(Int.self, forKey: .deferredCount) ?? 0
         pledgeBadge = try c.decodeIfPresent(PledgeBadge.self, forKey: .pledgeBadge)
+        pactBadge = try c.decodeIfPresent(PactBadge.self, forKey: .pactBadge)
     }
 
     /// Questions still waiting for an answer — the commitment is Pending clarification.

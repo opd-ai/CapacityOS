@@ -1078,6 +1078,21 @@ final class CircleConnectionEngine: ObservableObject {
         pactsHeldInSpirit.contains(messageID)
     }
 
+    /// True when a pact's day has hands on it and quorum reached — check-ins
+    /// from more than half of those online (everyone, or a majority of whoever
+    /// showed up). That is what unlocks attaching the 'Held the line' note to
+    /// commitments on the board.
+    func pactQuorumReached(messageID: UUID, circleID: UUID) -> Bool {
+        guard let message = feeds[circleID]?.first(where: { $0.id == messageID }),
+              message.kind == .pact
+        else { return false }
+        let todays = message.pactCheckins.values.filter { Calendar.current.isDateInToday($0) }.count
+        guard todays > 0 else { return false }
+        let online = onlineCount(circleID: circleID)
+        guard online > 0 else { return false }
+        return todays * 2 > online
+    }
+
     // MARK: - Solidarity index (collective action only, never individuals)
 
     /// Collective actions noted during a circle's session that aren't in the feed:

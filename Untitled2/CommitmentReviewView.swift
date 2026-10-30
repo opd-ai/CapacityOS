@@ -152,6 +152,25 @@ struct CommitmentReviewView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 12))
             }
 
+            if let pactBadge = commitment.pactBadge {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("HELD THE LINE", systemImage: "calendar.badge.checkmark")
+                        .font(.caption2.weight(.semibold))
+                        .kerning(0.6)
+                        .foregroundStyle(.indigo)
+                    Text(pactBadge.text)
+                        .font(.subheadline)
+                    Text(pactBadge.declineLine)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.indigo.opacity(0.06))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .accessibilityElement(children: .combine)
+            }
+
             if let resolution = commitment.resolution,
                resolution.type == .reduced,
                let original = resolution.originalOutcome, !original.isEmpty {

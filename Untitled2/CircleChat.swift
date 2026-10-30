@@ -24,6 +24,7 @@ struct CircleChatView: View {
     @State private var showCensusComposer = false
     @State private var showPactComposer = false
     @State private var pendingAttach: CircleConnectionEngine.CircleLiveMessage?
+    @State private var pendingPactAttach: CircleConnectionEngine.CircleLiveMessage?
     @State private var minutes: SessionMinutesSnapshot?
     @State private var sawLiveSession = false
     @State private var liveSince: Date?
@@ -101,6 +102,10 @@ struct CircleChatView: View {
         }
         .sheet(item: $pendingAttach) { message in
             PledgeAttachSheet(store: store, links: links, circleID: circleID, message: message)
+                .presentationDetents([.medium])
+        }
+        .sheet(item: $pendingPactAttach) { message in
+            PactAttachSheet(store: store, links: links, circleID: circleID, message: message)
                 .presentationDetents([.medium])
         }
         .sheet(item: $minutes) { snapshot in
@@ -274,10 +279,12 @@ struct CircleChatView: View {
                                     links: links,
                                     circleID: circleID,
                                     circleName: circle.name,
-                                    isLive: isLive
-                                ) {
-                                    links.togglePactCheckin(messageID: message.id, circleID: circleID)
-                                }
+                                    isLive: isLive,
+                                    onCheckin: {
+                                        links.togglePactCheckin(messageID: message.id, circleID: circleID)
+                                    },
+                                    onAttach: { pendingPactAttach = message }
+                                )
                             case .text:
                                 EmptyView()
                             }
@@ -782,6 +789,80 @@ private struct PledgeAttachSheet: View {
     }
 }
 
+// MARK: - Pact attachment (quorum-held pact days only)
+
+/// The pact's version of the pledge badge: pick the commitment today's
+/// 'Held the line' stiffens. The pact lives only in the session; the note
+/// rides the board like the pledge badge does.
+private struct PactAttachSheet: View {
+    @ObservedObject var store: CapacityStore
+    let links: CircleConnectionEngine
+    let circleID: UUID
+    let message: CircleConnectionEngine.CircleLiveMessage
+    @Environment(\.dismiss) private var dismiss
+
+    private var heldCount: Int {
+        message.pactCheckins.values.filter { Calendar.current.isDateInToday($0) }.count
+    }
+
+    private var weekday: Int { message.weekday ?? 1 }
+
+    private var weekdayName: String {
+        Calendar.current.weekdaySymbols[(weekday - 1) % 7]
+    }
+
+    private var boardCommitments: [Commitment] {
+        store.commitments.filter { $0.isActiveThisWeek }
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Text(message.text)
+                        .font(.subheadline.weight(.semibold))
+                } header: {
+                    Label("The pact", systemImage: "calendar.badge.exclamationmark")
+                } footer: {
+                    Text("On the board, the note reads: Declined \(weekdayName) under a pact held by \(heldCount) \(heldCount == 1 ? "person" : "people").")
+                }
+                Section("Pick the commitment it stiffens") {
+                    ForEach(boardCommitments) { commitment in
+                        Button {
+                            store.attachPactBadge(
+                                PactBadge(text: message.text, heldCount: heldCount, weekday: weekday),
+                                to: commitment.id
+                            )
+                            dismiss()
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(commitment.title)
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundStyle(.primary)
+                                Text("\(store.formatHours(commitment.estimatedHours))h · \(commitment.project)")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    if boardCommitments.isEmpty {
+                        Text("Nothing on the board to stiffen. The week is already lighter.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .navigationTitle("Attach to board")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Cancel") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Solidarity census card (aggregate counts only, never who answered)
 
 private struct CensusOptionsView: View {
@@ -905,6 +986,7 @@ private struct PactControlsView: View {
     let circleName: String
     let isLive: Bool
     let onCheckin: () -> Void
+    let onAttach: () -> Void
 
     @State private var now = Date()
     @State private var saidInSpirit = false
@@ -977,6 +1059,25 @@ private struct PactControlsView: View {
                         .font(.caption.weight(.semibold))
                 }
                 .foregroundStyle(todaysCheckins > 0 ? Color.indigo : Color.secondary)
+
+                // A held day with quorum stiffens the board: the note rides
+                // the same badge flow as the pledge.
+                if links.pactQuorumReached(messageID: message.id, circleID: circleID) {
+                    Button {
+                        onAttach()
+                    } label: {
+                        Label("Attach to board", systemImage: "paperclip")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.indigo.opacity(0.12))
+                            .foregroundStyle(Color.indigo)
+                            .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Attach held pact to board")
+                    .accessibilityHint("Stamps a 'Held the line' note on a matching commitment.")
+                }
             } else if !isLive {
                 Text("The countdown runs while the circle is connected.")
                     .font(.caption2)

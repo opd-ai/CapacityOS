@@ -629,6 +629,23 @@ struct CommitmentRow: View {
                     }
                 }
 
+                // The pact had hands on it: the 'Held the line' note carries
+                // the held refusal onto the board, the same way the pledge does.
+                if let badge = commitment.pactBadge {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("HELD THE LINE", systemImage: "calendar.badge.checkmark")
+                            .font(.caption2.weight(.bold))
+                            .kerning(0.6)
+                            .foregroundStyle(.indigo)
+                        Text(badge.text)
+                            .font(.caption)
+                            .foregroundStyle(.primary)
+                        Text(badge.declineLine)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 if isLetterLocked {
                     letterLockedStatus
                 }

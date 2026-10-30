@@ -636,6 +636,19 @@ final class CapacityStore: ObservableObject {
         save()
     }
 
+    /// Attaches a held pact's 'Held the line' note to a commitment on the
+    /// board, in the same flow as the pledge badge. The pact itself is
+    /// live-only; the note is the commitment's own record that the circle
+    /// held the refusal together.
+    func attachPactBadge(_ badge: PactBadge, to commitmentID: UUID) {
+        guard let index = commitments.firstIndex(where: { $0.id == commitmentID }),
+              commitments[index].isActiveThisWeek
+        else { return }
+        commitments[index].pactBadge = badge
+        commitments[index].updatedAt = Date()
+        save()
+    }
+
     func addCommitment(_ commitment: Commitment) {
         var toAdd = commitment
         toAdd.title = toAdd.title.trimmingCharacters(in: .whitespacesAndNewlines)
