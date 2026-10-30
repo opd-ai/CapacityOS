@@ -52,6 +52,7 @@ final class NoLedgerStore: ObservableObject {
     @Published private(set) var entries: [NoLedgerEntry] = []
 
     private static let storageKey = "capacityos.noledger.v1"
+    private static let pinsKey = "capacityos.noledger.pins.v1"
     private let calendar = Calendar.current
 
     private init() {
@@ -59,6 +60,11 @@ final class NoLedgerStore: ObservableObject {
            let decoded = try? JSONDecoder().decode([NoLedgerEntry].self, from: data) {
             entries = decoded
         }
+        if let pinData = UserDefaults.standard.data(forKey: Self.pinsKey),
+           let decoded = try? JSONDecoder().decode([UUID].self, from: pinData) {
+            pinnedIDs = decoded
+        }
+        prunePins()
     }
 
     // MARK: Recording
@@ -129,11 +135,45 @@ final class NoLedgerStore: ObservableObject {
             .sorted { $0.recordedAt > $1.recordedAt }
     }
 
+    // MARK: Pins
+
+    /// The noes you want to see first, in pin order — purely where your eye
+    /// lands, never a ranking. Stored on this device only, like the notebook.
+    @Published private(set) var pinnedIDs: [UUID] = []
+
+    func isPinned(_ entry: NoLedgerEntry) -> Bool {
+        pinnedIDs.contains(entry.id)
+    }
+
+    /// One swipe pins; the same swipe unpins.
+    func togglePin(_ entry: NoLedgerEntry) {
+        if let index = pinnedIDs.firstIndex(of: entry.id) {
+            pinnedIDs.remove(at: index)
+        } else {
+            pinnedIDs.insert(entry.id, at: 0)
+        }
+        prunePins()
+        persistPins()
+    }
+
+    private func prunePins() {
+        let live = Set(entries.map(\.id))
+        pinnedIDs.removeAll { !live.contains($0) }
+    }
+
+    private func persistPins() {
+        if let data = try? JSONEncoder().encode(pinnedIDs) {
+            UserDefaults.standard.set(data, forKey: Self.pinsKey)
+        }
+    }
+
     // MARK: Corrections
 
     /// A mistake leaves the notebook the same way it came in.
     func remove(_ entry: NoLedgerEntry) {
         entries.removeAll { $0.id == entry.id }
+        prunePins()
+        persistPins()
         persist()
     }
 
@@ -145,6 +185,8 @@ final class NoLedgerStore: ObservableObject {
         // quietly retire once it grows past a season's worth.
         if entries.count > 400 {
             entries.removeFirst(entries.count - 300)
+            prunePins()
+            persistPins()
         }
         persist()
     }
@@ -176,6 +218,16 @@ struct NoLedgerView: View {
 
     private var isLocked: Bool { lockEnabled && !isUnlocked }
     private var weekEntries: [NoLedgerEntry] { ledger.entries(forWeekStart: Date()) }
+    /// The week's entries minus the pinned ones — a pinned no appears once,
+    /// up top. Pinning never changes what anything counts.
+    private var weekEntryList: [NoLedgerEntry] {
+        weekEntries.filter { !ledger.isPinned($0) }
+    }
+    /// Pinned noes, newest pin first — from this week and any earlier one.
+    private var pinnedEntries: [NoLedgerEntry] {
+        let byID = Dictionary(uniqueKeysWithValues: ledger.entries.map { ($0.id, $0) })
+        return ledger.pinnedIDs.compactMap { byID[$0] }
+    }
     private var hoursReclaimed: Double { weekEntries.reduce(0) { $0 + $1.hours } }
     private var draftTextIsValid: Bool {
         !draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -196,8 +248,11 @@ struct NoLedgerView: View {
                         lockCardContent
                     }
                 } else {
+                    if !pinnedEntries.isEmpty {
+                        pinnedSection
+                    }
                     weekSection
-                    if !weekEntries.isEmpty {
+                    if !weekEntryList.isEmpty {
                         entriesSection
                     }
                     composerSection
@@ -256,19 +311,55 @@ struct NoLedgerView: View {
         }
     }
 
+    /// The noes you want to see first stay first — across weeks, until the
+    /// same swipe lets them go. A gather above the week, never a ranking.
+    private var pinnedSection: some View {
+        Section("Pinned") {
+            ForEach(pinnedEntries) { entry in
+                entryRow(entry)
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        pinButton(entry)
+                    }
+                    .swipeActions(edge: .trailing) {
+                        deleteButton(entry)
+                    }
+            }
+        }
+    }
+
     /// Swipe left on a row to take it back out — for noes added by mistake.
     private var entriesSection: some View {
         Section("This week's entries") {
-            ForEach(weekEntries) { entry in
+            ForEach(weekEntryList) { entry in
                 entryRow(entry)
+                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                        pinButton(entry)
+                    }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button(role: .destructive) {
-                            ledger.remove(entry)
-                        } label: {
-                            Label("Remove", systemImage: "trash")
-                        }
+                        deleteButton(entry)
                     }
             }
+        }
+    }
+
+    /// One swipe pins; the same swipe unpins.
+    private func pinButton(_ entry: NoLedgerEntry) -> some View {
+        Button {
+            ledger.togglePin(entry)
+        } label: {
+            Label(
+                ledger.isPinned(entry) ? "Unpin" : "Pin",
+                systemImage: ledger.isPinned(entry) ? "pin.slash" : "pin.fill"
+            )
+        }
+        .tint(.indigo)
+    }
+
+    private func deleteButton(_ entry: NoLedgerEntry) -> some View {
+        Button(role: .destructive) {
+            ledger.remove(entry)
+        } label: {
+            Label("Remove", systemImage: "trash")
         }
     }
 
@@ -281,9 +372,17 @@ struct NoLedgerView: View {
                 .background(Circle().fill(Color.indigo.opacity(0.12)))
 
             VStack(alignment: .leading, spacing: 3) {
-                Text(entry.title)
-                    .font(.subheadline.weight(.medium))
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 5) {
+                    Text(entry.title)
+                        .font(.subheadline.weight(.medium))
+                        .fixedSize(horizontal: false, vertical: true)
+                    if ledger.isPinned(entry) {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.indigo)
+                            .accessibilityLabel("Pinned")
+                    }
+                }
                 Text(entry.detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
