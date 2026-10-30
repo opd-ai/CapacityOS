@@ -103,6 +103,18 @@ struct TeamView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        NoLedgerView(store: store)
+                    } label: {
+                        Label("No Ledger", systemImage: "notebook")
+                    }
+                } header: {
+                    Text("No Ledger")
+                } footer: {
+                    Text("A private record of the noes you held this week: work declined under a circle's pledge or a held pact, playbook lines you copied, check-ins you marked. Yours only — never shared, never synced, never seen by anyone else.")
+                }
+
+                Section {
                     ForEach(AchievementType.allCases) { type in
                         AchievementRow(
                             type: type,

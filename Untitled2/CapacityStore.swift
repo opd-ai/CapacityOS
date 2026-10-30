@@ -873,6 +873,7 @@ final class CapacityStore: ObservableObject {
             if !wasUnderDeliberation {
                 checkOneInOneOut()
                 recordDroppedEntry(commitments[index])
+                recordNoLedgerDrop(commitments[index])
             }
         }
         // If the decisions brought the plan inside stated capacity, that counts.
@@ -910,6 +911,24 @@ final class CapacityStore: ObservableObject {
                 sourceCommitmentID: commitment.id
             )
         )
+    }
+
+    /// The private no ledger: a drop stiffened by a circle's pledge or a held
+    /// pact is a no you held. Recorded on this device only, in your own notebook.
+    private func recordNoLedgerDrop(_ commitment: Commitment) {
+        if let badge = commitment.pledgeBadge {
+            NoLedgerStore.shared.recordBadgeDrop(
+                title: commitment.title,
+                badgeLine: "Declined under circle pledge. \(badge.signedCountLine)",
+                hours: commitment.hoursReclaimed
+            )
+        } else if let badge = commitment.pactBadge {
+            NoLedgerStore.shared.recordBadgeDrop(
+                title: commitment.title,
+                badgeLine: badge.declineLine,
+                hours: commitment.hoursReclaimed
+            )
+        }
     }
 
     func addNotDoingEntry(title: String, project: String, stoppedByMemberID: UUID?, stoppedAt: Date, hoursReturned: Double?, reason: String) {

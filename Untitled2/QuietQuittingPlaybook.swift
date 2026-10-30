@@ -378,6 +378,9 @@ struct QuietQuittingPlaybookView: View {
 
     private func copyLine(_ text: String) {
         UIPasteboard.general.string = text
+        // A copied line is a no in preparation — it lands in the private
+        // no ledger, on this device only.
+        NoLedgerStore.shared.recordPlaybookCopy(text)
         copiedLineText = text
         Task {
             try? await Task.sleep(nanoseconds: 1_200_000_000)

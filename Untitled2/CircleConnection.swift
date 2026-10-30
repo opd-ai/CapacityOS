@@ -1084,6 +1084,11 @@ final class CircleConnectionEngine: ObservableObject {
         let payload = LivePayload(id: UUID(), type: nowHolding ? "pactCheck" : "pactUncheck", messageID: messageID)
         guard let data = try? JSONEncoder().encode(payload) else { return }
         sessions[circleID]?.broadcast(data)
+        // The private no ledger: a pact you held is a no you marked. Recorded
+        // on this device only — the circle never sees your notebook.
+        if nowHolding, let pactText = feeds[circleID]?.first(where: { $0.id == messageID })?.text {
+            NoLedgerStore.shared.recordLoggingOffCheckin(pactText: pactText)
+        }
     }
 
     /// The next occurrence of the pact's weekday, from the given moment.

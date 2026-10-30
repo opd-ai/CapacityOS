@@ -1,0 +1,252 @@
+//
+//  NoLedger.swift
+//  Untitled2
+//
+
+import SwiftUI
+
+// MARK: - Model
+
+/// One entry in the private no ledger: a no you personally held. Warm by
+/// design — it records what you declined and what it gave back. It never
+/// scores, never ranks, never nags, and everything here lives on this device
+/// only: never shared, never synced, never seen by anyone else.
+struct NoLedgerEntry: Identifiable, Codable, Hashable {
+    enum Kind: String, Codable {
+        /// A commitment dropped under a circle's pledge badge or held-pact note.
+        case badgeStiffenedDrop
+        /// A playbook line copied for your own use.
+        case playbookCopy
+        /// A pact's 'I'm holding it today' check-in you marked.
+        case loggingOffCheckin
+    }
+
+    var id = UUID()
+    let kind: Kind
+    let title: String
+    let detail: String
+    let hours: Double
+    let recordedAt: Date
+
+    var icon: String {
+        switch kind {
+        case .badgeStiffenedDrop: return "hand.raised"
+        case .playbookCopy: return "doc.on.doc"
+        case .loggingOffCheckin: return "moon.stars"
+        }
+    }
+}
+
+// MARK: - Store (device-local only)
+
+/// The ledger's storage: its own key on this device, entirely outside the team
+/// space. Nothing here rides iCloud sync, and nothing is ever shown to anyone
+/// but the person holding the phone.
+final class NoLedgerStore: ObservableObject {
+    static let shared = NoLedgerStore()
+
+    @Published private(set) var entries: [NoLedgerEntry] = []
+
+    private static let storageKey = "capacityos.noledger.v1"
+    private let calendar = Calendar.current
+
+    private init() {
+        if let data = UserDefaults.standard.data(forKey: Self.storageKey),
+           let decoded = try? JSONDecoder().decode([NoLedgerEntry].self, from: data) {
+            entries = decoded
+        }
+    }
+
+    // MARK: Recording
+
+    /// A commitment the circle declined together — a pledge badge or a held
+    /// pact's note stiffened the no. The badge's own line is the entry's detail.
+    func recordBadgeDrop(title: String, badgeLine: String, hours: Double) {
+        append(NoLedgerEntry(
+            kind: .badgeStiffenedDrop,
+            title: title,
+            detail: badgeLine,
+            hours: max(0, hours),
+            recordedAt: Date()
+        ))
+    }
+
+    /// A playbook line copied for your own notes. Copying the same line again
+    /// the same day is the same no — it is not counted twice.
+    func recordPlaybookCopy(_ line: String) {
+        guard !entries.contains(where: {
+            $0.kind == .playbookCopy && $0.title == line && calendar.isDateInToday($0.recordedAt)
+        }) else { return }
+        append(NoLedgerEntry(
+            kind: .playbookCopy,
+            title: line,
+            detail: "Copied from the playbook.",
+            hours: 0,
+            recordedAt: Date()
+        ))
+    }
+
+    /// A pact's 'I'm holding it today' check-in you marked. One entry per pact
+    /// per day, however many times the toggle flips.
+    func recordLoggingOffCheckin(pactText: String) {
+        guard !entries.contains(where: {
+            $0.kind == .loggingOffCheckin && $0.title == pactText && calendar.isDateInToday($0.recordedAt)
+        }) else { return }
+        append(NoLedgerEntry(
+            kind: .loggingOffCheckin,
+            title: pactText,
+            detail: "You marked: holding the line today.",
+            hours: 0,
+            recordedAt: Date()
+        ))
+    }
+
+    // MARK: Reading
+
+    /// The given week's entries, newest first.
+    func entries(forWeekStart week: Date) -> [NoLedgerEntry] {
+        let current = WeekClock.weekStart(from: week)
+        return entries
+            .filter { WeekClock.weekStart(from: $0.recordedAt) == current }
+            .sorted { $0.recordedAt > $1.recordedAt }
+    }
+
+    // MARK: Persistence
+
+    private func append(_ entry: NoLedgerEntry) {
+        entries.append(entry)
+        // The ledger stays a notebook, not an archive: the oldest entries
+        // quietly retire once it grows past a season's worth.
+        if entries.count > 400 {
+            entries.removeFirst(entries.count - 300)
+        }
+        if let data = try? JSONEncoder().encode(entries) {
+            UserDefaults.standard.set(data, forKey: Self.storageKey)
+        }
+    }
+}
+
+// MARK: - View
+
+/// A private record of the noes you held this week — warm, never scoring.
+struct NoLedgerView: View {
+    @ObservedObject var store: CapacityStore
+    @ObservedObject private var ledger = NoLedgerStore.shared
+
+    private var weekEntries: [NoLedgerEntry] { ledger.entries(forWeekStart: Date()) }
+    private var hoursReclaimed: Double { weekEntries.reduce(0) { $0 + $1.hours } }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    if weekEntries.isEmpty {
+                        emptyState
+                    } else {
+                        headerCard
+                        entriesCard
+                    }
+                    privacyNote
+                }
+                .padding(.horizontal)
+                .padding(.bottom, 24)
+            }
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("No Ledger")
+            .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+
+    // MARK: Sections
+
+    private var headerCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label("This week", systemImage: "notebook")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.indigo)
+            Text("Nos held: \(weekEntries.count). Energy reclaimed: \(store.formatHours(hoursReclaimed))h.")
+                .font(.title3.weight(.semibold))
+            if weekEntries.count >= 5 {
+                Text("A fortysomething of refusals. Management has no form for this.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    private var entriesCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(weekEntries.enumerated()), id: \.element.id) { index, entry in
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: entry.icon)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.indigo)
+                        .frame(width: 30, height: 30)
+                        .background(Circle().fill(Color.indigo.opacity(0.12)))
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(entry.title)
+                            .font(.subheadline.weight(.medium))
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text(entry.detail)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            if entry.hours > 0 {
+                                Text("\(store.formatHours(entry.hours))h reclaimed")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.indigo)
+                            }
+                            Text(entry.recordedAt.formatted(.dateTime.month().day()))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.tertiary)
+                        }
+                    }
+                }
+                if index != weekEntries.count - 1 {
+                    Divider()
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    private var emptyState: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "notebook")
+                .font(.system(size: 30))
+                .foregroundStyle(.secondary)
+            Text("A clean week. Or a quiet one. Both count.")
+                .font(.subheadline.weight(.semibold))
+                .multilineTextAlignment(.center)
+            Text("The ledger only notes noes you actually held. There is nothing to score and nothing to catch up on.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 36)
+        .padding(.horizontal, 16)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .shadow(color: .black.opacity(0.04), radius: 6, y: 2)
+    }
+
+    private var privacyNote: some View {
+        Text("Everything here lives on this phone only — never shared, never synced, never seen by anyone else. Not even the team.")
+            .font(.caption2)
+            .foregroundStyle(.tertiary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 8)
+    }
+}
