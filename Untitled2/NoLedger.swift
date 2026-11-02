@@ -24,12 +24,31 @@ struct NoLedgerEntry: Identifiable, Codable, Hashable {
         case manualNo
     }
 
+    /// How a held no sat with you afterward — four warm words, never a score.
+    /// It journals back; it never advises, averages, or ranks.
+    enum Feeling: String, Codable, CaseIterable, Hashable {
+        case relieved
+        case guiltyThenFine
+        case ambivalent
+        case absolutelyRight
+
+        var label: String {
+            switch self {
+            case .relieved: return "Relieved."
+            case .guiltyThenFine: return "Guilty, then fine."
+            case .ambivalent: return "Ambivalent."
+            case .absolutelyRight: return "Absolutely right."
+            }
+        }
+    }
+
     var id = UUID()
     let kind: Kind
     let title: String
     let detail: String
     let hours: Double
     let recordedAt: Date
+    var feeling: Feeling? = nil
 
     var icon: String {
         switch kind {
@@ -169,6 +188,19 @@ final class NoLedgerStore: ObservableObject {
 
     // MARK: Corrections
 
+    /// One tap journals back: how the no sat with you. Tapping the same
+    /// word again takes the tag off. Nothing is scored or summed from it.
+    func setFeeling(_ feeling: NoLedgerEntry.Feeling?, on entry: NoLedgerEntry) {
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        entries[index].feeling = feeling
+        persist()
+    }
+
+    /// The tag currently sitting on an entry, read from the live store.
+    func feeling(for entry: NoLedgerEntry) -> NoLedgerEntry.Feeling? {
+        entries.first(where: { $0.id == entry.id })?.feeling
+    }
+
     /// A mistake leaves the notebook the same way it came in.
     func remove(_ entry: NoLedgerEntry) {
         entries.removeAll { $0.id == entry.id }
@@ -215,6 +247,9 @@ struct NoLedgerView: View {
 
     @State private var draftText = ""
     @State private var draftHours = ""
+    /// The entry the tag swipe is currently asking about, if any.
+    @State private var tagTarget: NoLedgerEntry? = nil
+    @State private var showingFeelingPicker = false
 
     private var isLocked: Bool { lockEnabled && !isUnlocked }
     private var weekEntries: [NoLedgerEntry] { ledger.entries(forWeekStart: Date()) }
@@ -270,6 +305,26 @@ struct NoLedgerView: View {
             .onChange(of: lockEnabled) { _, enabled in
                 if enabled { isUnlocked = false }
             }
+            // One swipe asks how it felt; the four warm words answer.
+            .confirmationDialog(
+                "How did it feel?",
+                isPresented: $showingFeelingPicker,
+                titleVisibility: .visible
+            ) {
+                ForEach(NoLedgerEntry.Feeling.allCases, id: \.self) { feeling in
+                    Button(feeling.label) {
+                        guard let target = tagTarget else { return }
+                        // Tapping the word already on the entry takes it off.
+                        ledger.setFeeling(
+                            ledger.feeling(for: target) == feeling ? nil : feeling,
+                            on: target
+                        )
+                        tagTarget = nil
+                    }
+                }
+            } message: {
+                Text(tagTarget?.title ?? "")
+            }
         }
     }
 
@@ -311,13 +366,14 @@ struct NoLedgerView: View {
         }
     }
 
-    /// The noes you want to see first stay first — across weeks, until the
-    /// same swipe lets them go. A gather above the week, never a ranking.
+    /// A gather above the week, never a ranking. Pin by one swipe; the
+    /// other asks how it felt.
     private var pinnedSection: some View {
         Section("Pinned") {
             ForEach(pinnedEntries) { entry in
                 entryRow(entry)
-                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        tagButton(entry)
                         pinButton(entry)
                     }
                     .swipeActions(edge: .trailing) {
@@ -332,7 +388,8 @@ struct NoLedgerView: View {
         Section("This week's entries") {
             ForEach(weekEntryList) { entry in
                 entryRow(entry)
-                    .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                    .swipeActions(edge: .leading, allowsFullSwipe: false) {
+                        tagButton(entry)
                         pinButton(entry)
                     }
                     .swipeActions(edge: .trailing, allowsFullSwipe: true) {
@@ -340,6 +397,17 @@ struct NoLedgerView: View {
                     }
             }
         }
+    }
+
+    /// Opens the four warm words. Never advice, never a score — a journal.
+    private func tagButton(_ entry: NoLedgerEntry) -> some View {
+        Button {
+            tagTarget = entry
+            showingFeelingPicker = true
+        } label: {
+            Label("Tag how it felt", systemImage: "heart")
+        }
+        .tint(.pink)
     }
 
     /// One swipe pins; the same swipe unpins.
@@ -386,6 +454,19 @@ struct NoLedgerView: View {
                 Text(entry.detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                if let feeling = entry.feeling {
+                    // A small caption chip: how the no sat with you.
+                    HStack(spacing: 4) {
+                        Image(systemName: "heart.fill")
+                            .font(.caption2)
+                        Text(feeling.label)
+                            .font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.pink)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.pink.opacity(0.10), in: Capsule())
+                }
                 HStack(spacing: 6) {
                     if entry.hours > 0 {
                         Text("\(store.formatHours(entry.hours))h reclaimed")
@@ -639,6 +720,21 @@ struct LedgerHistoryView: View {
                                 Text("A fortysomething of refusals. Management has no form for this.")
                                     .font(.caption2)
                                     .foregroundStyle(.indigo)
+                            }
+                            // How the week's noes sat with you afterward —
+                            // shown where they happened, never summed.
+                            let tagged = ledger.entries(forWeekStart: week.weekStart)
+                                .filter { $0.feeling != nil }
+                            ForEach(tagged) { entry in
+                                HStack(spacing: 5) {
+                                    Image(systemName: "heart.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(.pink)
+                                    Text("\(entry.title) — \(entry.feeling?.label ?? "")")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
                             }
                         }
                     }
